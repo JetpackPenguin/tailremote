@@ -74,8 +74,11 @@ typedef struct {
     double ptr_y;
     bool ptr_inside;
     double scroll_y;
+    bool scroll_dragging;
+    double scroll_drag_offset;
     tr_hit_t hovered;
     tr_hit_t pressed;
+    tr_hit_t focused;
     uint32_t kbd_mods;
 
     /* Live Omarchy theme inotify */
@@ -221,6 +224,7 @@ void tr_panel_inject_pointer_button(tr_wl_panel_t *p, bool pressed);
 void tr_panel_inject_pointer_axis(tr_wl_panel_t *p, double delta);
 void tr_panel_inject_keyboard_key(tr_wl_panel_t *p, uint32_t key);
 void tr_panel_inject_toplevel_configure(tr_wl_panel_t *p, int32_t width, int32_t height);
+bool tr_panel_focus_key(tr_wl_panel_t *p, uint32_t key);
 void tr_panel_fuzz_step(tr_wl_panel_t *p, uint64_t *rng);
 
 #define TR_KEY_ESC       1
@@ -228,6 +232,12 @@ void tr_panel_fuzz_step(tr_wl_panel_t *p, uint64_t *rng);
 #define TR_KEY_9         10
 #define TR_KEY_0         11
 #define TR_KEY_BACKSPACE 14
+#define TR_KEY_TAB       15
+#define TR_KEY_SPACE     57
+#define TR_KEY_HOME      102
+#define TR_KEY_PAGEUP    104
+#define TR_KEY_END       107
+#define TR_KEY_PAGEDOWN  109
 #define TR_KEY_Q         16
 #define TR_KEY_R         19
 #define TR_KEY_ENTER     28

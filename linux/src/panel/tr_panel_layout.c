@@ -330,8 +330,11 @@ void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout
     /* 4. My Devices Section */
     l->peers_title_y = l->share_card.y + l->share_card.h + 18.0;
     double peers_y = l->peers_title_y + 24.0;
-    double peers_h = l->footer.y - 14.0 - peers_y;
-    if (peers_h < 72.0) peers_h = 72.0;
+    l->body_viewport = (tr_rect_t){ ox, oy + TR_HEADER_H, content_w,
+                                       l->footer.y - oy - TR_HEADER_H };
+    double peers_h = st && st->peer_count
+        ? (double)st->peer_count * TR_PEER_ROW_H + 2.0 * TR_PEERS_PAD_Y : 72.0;
+
     l->peers_card = (tr_rect_t){ ox + m, peers_y, cw, peers_h };
 
     /* 5. Footer controls: Left version or update pill | Right Launch at Login checkbox */
@@ -403,10 +406,20 @@ tr_rect_t tr_panel_peer_name_hit_rect(const tr_rect_t *row, const tr_rect_t *btn
     return r;
 }
 
-double tr_panel_max_peers_scroll(const tr_layout_t *l, size_t peer_count) {
-    double content_h = (double)peer_count * (double)TR_PEER_ROW_H + 2.0 * (double)TR_PEERS_PAD_Y;
-    double avail_h = l->peers_card.h;
-    return (content_h > avail_h) ? (content_h - avail_h) : 0.0;
+double tr_panel_max_content_scroll(const tr_layout_t *l) {
+    double bottom = l->peers_card.y + l->peers_card.h + 14.0;
+    double overflow = bottom - (l->body_viewport.y + l->body_viewport.h);
+    return overflow > 0.0 ? overflow : 0.0;
+}
+
+bool tr_panel_scrollbar(const tr_layout_t *l, double scroll_y, tr_rect_t *track, tr_rect_t *thumb) {
+    double max_sc = tr_panel_max_content_scroll(l);
+    if (max_sc <= 0.0) return false;
+    *track = (tr_rect_t){ l->body_viewport.x + l->body_viewport.w - 8.0,
+                         l->body_viewport.y + 6.0, 3.5, l->body_viewport.h - 12.0 };
+    double h = fmax(24.0, track->h * l->body_viewport.h / (l->body_viewport.h + max_sc));
+    *thumb = (tr_rect_t){ track->x, track->y + (scroll_y / max_sc) * (track->h - h), track->w, h };
+    return true;
 }
 
 tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
@@ -451,6 +464,20 @@ tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
         return h;
     }
 
+    if (rect_contains(l->footer_version, x, y)) {
+        h.kind = (st->update_available && st->update_latest[0])
+                     ? TR_HIT_FOOTER_UPDATE
+                     : TR_HIT_FOOTER_VERSION;
+        return h;
+    }
+    if (rect_contains(l->launch_login_hit, x, y)) {
+        h.kind = TR_HIT_LAUNCH_LOGIN;
+        return h;
+    }
+
+    if (!rect_contains(l->body_viewport, x, y) || y >= l->footer.y) return h;
+    y += scroll_y;
+
     if (st->share_tab == TR_TAB_TAILSCALE) {
         bool ts_ready = (st->url[0] != '\0' && st->network_error[0] == '\0');
         if (rect_contains(l->copy_btn, x, y)) {
@@ -491,22 +518,11 @@ tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
         }
     }
 
-    if (rect_contains(l->footer_version, x, y)) {
-        h.kind = (st->update_available && st->update_latest[0])
-                     ? TR_HIT_FOOTER_UPDATE
-                     : TR_HIT_FOOTER_VERSION;
-        return h;
-    }
-    if (rect_contains(l->launch_login_hit, x, y)) {
-        h.kind = TR_HIT_LAUNCH_LOGIN;
-        return h;
-    }
-
     if (rect_contains(l->peers_card, x, y) &&
         y >= l->peers_card.y + (double)TR_PEERS_PAD_Y &&
         y <= l->peers_card.y + l->peers_card.h - (double)TR_PEERS_PAD_Y) {
         for (size_t i = 0; i < st->peer_count; ++i) {
-            tr_rect_t row = tr_panel_peer_row_rect(l, i, scroll_y);
+            tr_rect_t row = tr_panel_peer_row_rect(l, i, 0.0);
             if (rect_contains(row, x, y)) {
                 bool has_action = st->peers[i].online || st->peers[i].can_wake;
                 tr_rect_t btn = tr_panel_peer_action_btn_rect(&row);
@@ -530,4 +546,48 @@ tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
         }
     }
     return h;
+}
+
+bool tr_panel_focus_target(const tr_layout_t *l, const tr_panel_state_t *st, int index,
+                           tr_hit_t *hit, tr_rect_t *rect, bool *body) {
+#define TARGET(kind_, rect_, body_, peer_) do { \
+    if (index-- == 0) { *hit = (tr_hit_t){ kind_, peer_ }; \
+        *rect = (rect_); *body = (body_); return true; } \
+} while (0)
+    if (st->update_sheet_open) {
+        TARGET(TR_HIT_UPDATE_SHEET_NOW, l->update_sheet_now_btn, false, -1);
+        TARGET(TR_HIT_UPDATE_SHEET_LATER, l->update_sheet_later_btn, false, -1);
+        return false;
+    }
+    TARGET(TR_HIT_TAB_TAILSCALE, l->tab_tailscale, false, -1);
+    TARGET(TR_HIT_TAB_DIRECT, l->tab_direct, false, -1);
+    if (st->share_tab == TR_TAB_TAILSCALE) {
+        bool ready = st->url[0] && !st->network_error[0];
+        TARGET(ready ? TR_HIT_COPY_BTN : TR_HIT_AI_FIX, l->copy_btn, true, -1);
+        if (st->qr_valid) TARGET(TR_HIT_QR_BADGE, l->qr_badge, true, -1);
+    } else {
+        TARGET(TR_HIT_DIRECT_TOGGLE, l->direct_toggle, true, -1);
+        TARGET(TR_HIT_DIRECT_PORT, l->direct_port_pill, true, -1);
+        if (st->direct_enabled) {
+            if (st->direct_addr_count > 1) TARGET(TR_HIT_DIRECT_ADDR, l->direct_addr, true, -1);
+            bool ready = st->direct_url[0] && !st->direct_error[0];
+            TARGET(ready ? TR_HIT_DIRECT_COPY : TR_HIT_AI_FIX, l->direct_copy, true, -1);
+            TARGET(TR_HIT_DIRECT_ROTATE, l->direct_rotate, true, -1);
+            if (st->direct_qr_valid) TARGET(TR_HIT_DIRECT_QR, l->direct_qr, true, -1);
+        }
+    }
+    for (size_t i = 0; i < st->peer_count; ++i) {
+        tr_rect_t row = tr_panel_peer_row_rect(l, i, 0.0);
+        tr_rect_t btn = tr_panel_peer_action_btn_rect(&row);
+        if (st->peers[i].url[0])
+            TARGET(TR_HIT_PEER_NAME, tr_panel_peer_name_hit_rect(&row, &btn), true, (int)i);
+        if (st->peers[i].online || st->peers[i].can_wake)
+            TARGET(TR_HIT_PEER_ACTION, btn, true, (int)i);
+    }
+    TARGET(st->update_available && st->update_latest[0] ? TR_HIT_FOOTER_UPDATE : TR_HIT_FOOTER_VERSION,
+           l->footer_version, false, -1);
+    TARGET(TR_HIT_LAUNCH_LOGIN, l->launch_login_hit, false, -1);
+    if (l->close_btn.w > 0.0) TARGET(TR_HIT_CLOSE_BTN, l->close_btn, false, -1);
+#undef TARGET
+    return false;
 }

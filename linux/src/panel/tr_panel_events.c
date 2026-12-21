@@ -406,8 +406,20 @@ static void on_pointer_leave(void *data, struct wl_pointer *pointer, uint32_t se
     (void)pointer; (void)serial; (void)surface;
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
     p->ptr_inside = false;
+    p->scroll_dragging = false;
     p->hovered = (tr_hit_t){ TR_HIT_NONE, -1 };
     p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+    p->dirty = true;
+}
+
+static void drag_scrollbar(tr_wl_panel_t *p) {
+    tr_rect_t track, thumb;
+    if (p->state.update_sheet_open || !tr_panel_scrollbar(&p->layout, p->scroll_y, &track, &thumb)) {
+        p->scroll_dragging = false;
+        return;
+    }
+    double fraction = (p->ptr_y - p->scroll_drag_offset - track.y) / (track.h - thumb.h);
+    p->scroll_y = fmax(0.0, fmin(1.0, fraction)) * tr_panel_max_content_scroll(&p->layout);
     p->dirty = true;
 }
 
@@ -417,6 +429,7 @@ static void on_pointer_motion(void *data, struct wl_pointer *pointer, uint32_t t
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
     p->ptr_x = wl_fixed_to_double(sx) - (double)p->state.shadow_pad;
     p->ptr_y = wl_fixed_to_double(sy) - (double)p->state.shadow_pad;
+    if (p->scroll_dragging) drag_scrollbar(p);
     tr_hit_t nh = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
     if (!hit_equal(nh, p->hovered)) {
         p->hovered = nh;
@@ -432,14 +445,31 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
     if (button != BTN_LEFT) return;
 
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        tr_rect_t track, thumb;
+        if (!p->state.update_sheet_open && tr_panel_scrollbar(&p->layout, p->scroll_y, &track, &thumb) &&
+            p->ptr_x >= track.x - 3.0 && p->ptr_x <= track.x + track.w + 3.0 &&
+            p->ptr_y >= track.y && p->ptr_y <= track.y + track.h) {
+            p->scroll_dragging = true;
+            p->scroll_drag_offset = p->ptr_y >= thumb.y && p->ptr_y <= thumb.y + thumb.h
+                ? p->ptr_y - thumb.y : thumb.h * 0.5;
+            p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+            drag_scrollbar(p);
+            return;
+        }
         tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
         if (h.kind == TR_HIT_HEADER_DRAG && p->xdg_toplevel && p->seat) {
             xdg_toplevel_move(p->xdg_toplevel, p->seat, serial);
             return;
         }
+        p->focused = (tr_hit_t){ TR_HIT_NONE, -1 };
         p->pressed = h;
         p->dirty = true;
     } else if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        if (p->scroll_dragging) {
+            p->scroll_dragging = false;
+            p->dirty = true;
+            return;
+        }
         tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
         tr_hit_t was = p->pressed;
         p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
@@ -454,15 +484,19 @@ static void on_pointer_axis(void *data, struct wl_pointer *pointer, uint32_t tim
                             uint32_t axis, wl_fixed_t value) {
     (void)pointer; (void)time;
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || p->state.update_sheet_open ||
+        p->ptr_x < p->layout.body_viewport.x ||
+        p->ptr_x >= p->layout.body_viewport.x + p->layout.body_viewport.w ||
+        p->ptr_y < p->layout.body_viewport.y || p->ptr_y >= p->layout.footer.y) return;
     double delta = wl_fixed_to_double(value) * 2.2;
-    double max_sc = tr_panel_max_peers_scroll(&p->layout, p->state.peer_count);
+    double max_sc = tr_panel_max_content_scroll(&p->layout);
     double ns = p->scroll_y + delta;
     if (ns < 0.0) ns = 0.0;
     if (ns > max_sc) ns = max_sc;
-    if (fabs(ns - p->scroll_y) > 0.25) {
+    if (ns != p->scroll_y) {
         p->scroll_y = ns;
         p->hovered = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
+        update_cursor_shape(p, hit_is_interactive(p->hovered));
         p->dirty = true;
     }
 }
@@ -558,6 +592,11 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
             }
             return;
         }
+    }
+
+    if (tr_panel_focus_key(p, key)) {
+        update_cursor_shape(p, hit_is_interactive(p->hovered));
+        return;
     }
 
     /* Standard XKB modifier masks: Ctrl = bit 2 (0x4), Super/Meta = bit 6 (0x40) */

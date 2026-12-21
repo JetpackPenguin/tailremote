@@ -156,7 +156,7 @@ static void draw_and_commit(tr_wl_panel_t *p) {
     }
 
     tr_panel_render(&p->gfx, cr, sx, sy, &p->layout, &p->pal, &p->state,
-                    p->scroll_y, p->hovered, p->pressed, tr_panel_monotonic_ms());
+                    p->scroll_y, p->hovered, p->pressed, p->focused, tr_panel_monotonic_ms());
     p->gfx.surface_flush(surf);
     p->gfx.destroy(cr);
     p->gfx.surface_destroy(surf);

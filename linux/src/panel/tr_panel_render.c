@@ -20,7 +20,7 @@ static const char *friendly_ts_subtitle(const tr_panel_state_t *st) {
 void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scale_y,
                      tr_layout_t *l, const tr_palette_t *pal,
                      const tr_panel_state_t *st, double scroll_y,
-                     tr_hit_t hovered, tr_hit_t pressed, int64_t now_ms) {
+                     tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused, int64_t now_ms) {
     const tr_text_style_t f_tab_sel = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_tab     = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_MEDIUM, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_section = { "Inter, Sans", 12.0, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
@@ -144,6 +144,12 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
                                  l->close_btn.y + l->close_btn.h * 0.5,
                                  (close_hot || close_prs) ? pal->fg : pal->fg_muted);
     }
+
+    g->save(cr);
+    g->rectangle(cr, l->body_viewport.x, l->body_viewport.y,
+                 l->body_viewport.w, l->body_viewport.h);
+    g->clip(cr);
+    g->translate(cr, 0.0, -scroll_y);
 
     /* 3. Share section header */
     tr_panel_draw_text_box(g, cr, "Share This Device", l->content_x + (double)TR_OUTER_MARGIN + 2.0, l->share_title_y,
@@ -317,8 +323,9 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     } else {
         for (size_t i = 0; i < st->peer_count; ++i) {
             const tr_panel_peer_t *peer = &st->peers[i];
-            tr_rect_t row = tr_panel_peer_row_rect(l, i, scroll_y);
-            if (row.y + row.h < l->peers_card.y || row.y > l->peers_card.y + l->peers_card.h) {
+            tr_rect_t row = tr_panel_peer_row_rect(l, i, 0.0);
+            if (row.y + row.h - scroll_y < l->body_viewport.y ||
+                row.y - scroll_y > l->footer.y) {
                 continue;
             }
 
@@ -438,20 +445,19 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
             }
         }
 
-        /* Subtle overlay scroll indicator if list overflows */
-        double max_sc = tr_panel_max_peers_scroll(l, st->peer_count);
-        if (max_sc > 0.5) {
-            double total_h = (double)st->peer_count * (double)TR_PEER_ROW_H;
-            double thumb_h = (l->peers_card.h / total_h) * (l->peers_card.h - 12.0);
-            if (thumb_h < 24.0) thumb_h = 24.0;
-            double frac = scroll_y / max_sc;
-            double thumb_y = l->peers_card.y + 6.0 + frac * (l->peers_card.h - 12.0 - thumb_h);
-            tr_panel_path_rounded_rect(g, cr, l->peers_card.x + l->peers_card.w - 5.5, thumb_y, 3.5, thumb_h, 1.75);
-            tr_panel_set_color(g, cr, tr_panel_rgba_with_alpha(pal->fg, 0.24));
-            g->fill(cr);
-        }
     }
     g->restore(cr);
+    g->restore(cr);
+
+    tr_rect_t track, thumb;
+    if (tr_panel_scrollbar(l, scroll_y, &track, &thumb)) {
+        tr_panel_path_rounded_rect(g, cr, track.x, track.y, track.w, track.h, 1.75);
+        tr_panel_set_color(g, cr, tr_panel_rgba_with_alpha(pal->fg, 0.06));
+        g->fill(cr);
+        tr_panel_path_rounded_rect(g, cr, thumb.x, thumb.y, thumb.w, thumb.h, 1.75);
+        tr_panel_set_color(g, cr, tr_panel_rgba_with_alpha(pal->fg, 0.24));
+        g->fill(cr);
+    }
 
     /* 7. Refined Subtle Footer Bar: Left muted version | Right Launch at Login */
     tr_panel_draw_hline(g, cr, l->content_x + (double)TR_OUTER_MARGIN,
@@ -538,6 +544,29 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
     /* 9. In-panel Update Available modal sheet */
     if (st->update_sheet_open) {
         tr_panel_draw_update_sheet(g, cr, l, pal, st, hovered, pressed);
+    }
+
+    if (focused.kind != TR_HIT_NONE) {
+        tr_hit_t hit;
+        tr_rect_t rect;
+        bool body;
+        for (int i = 0; tr_panel_focus_target(l, st, i, &hit, &rect, &body); ++i) {
+            if (hit.kind != focused.kind || hit.peer_index != focused.peer_index) continue;
+            g->save(cr);
+            if (body) {
+                g->rectangle(cr, l->body_viewport.x, l->body_viewport.y,
+                             l->body_viewport.w, l->body_viewport.h);
+                g->clip(cr);
+                rect.y -= scroll_y;
+            }
+            tr_panel_path_rounded_rect(g, cr, rect.x - 2.0, rect.y - 2.0,
+                                       rect.w + 4.0, rect.h + 4.0, 6.0);
+            tr_panel_set_color(g, cr, pal->accent);
+            g->set_line_width(cr, 2.0);
+            g->stroke(cr);
+            g->restore(cr);
+            break;
+        }
     }
 
     if (shadow_pad > 0) {

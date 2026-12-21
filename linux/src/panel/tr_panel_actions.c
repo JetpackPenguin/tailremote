@@ -254,9 +254,13 @@ void tr_panel_relayout(tr_wl_panel_t *p) {
     p->state.shadow_pad = tr_panel_compute_shadow_pad(p->compositor_sized,
                                                       p->state.server_decorations,
                                                       p->is_hypr_session);
+    if (p->width != p->layout.width || p->height != p->layout.height)
+        p->scroll_dragging = false;
     tr_panel_compute_layout(p->width, p->height, &p->state, &p->layout);
-    double max_sc = tr_panel_max_peers_scroll(&p->layout, p->state.peer_count);
+    double max_sc = tr_panel_max_content_scroll(&p->layout);
     if (p->scroll_y > max_sc) p->scroll_y = max_sc;
+    if (max_sc <= 0.0 || p->state.update_sheet_open) p->scroll_dragging = false;
+    p->hovered = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
     p->dirty = true;
 }
 

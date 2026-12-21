@@ -367,6 +367,7 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
         p->state.peers_scanning = false;
         if (has_res) {
             merge_probed_peers(&p->state, fresh, fresh_count);
+            if (p->focused.peer_index >= 0) p->focused = (tr_hit_t){ TR_HIT_NONE, -1 };
             if (p->pressed.kind == TR_HIT_PEER_ACTION ||
                 p->pressed.kind == TR_HIT_PEER_NAME ||
                 p->pressed.kind == TR_HIT_PEER_ROW) {
@@ -379,8 +380,7 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
                 p->hovered.kind = TR_HIT_NONE;
                 p->hovered.peer_index = -1;
             }
-            double max_sc = tr_panel_max_peers_scroll(&p->layout, p->state.peer_count);
-            if (p->scroll_y > max_sc) p->scroll_y = max_sc;
+            tr_panel_relayout(p);
         }
         p->next_probe_ms = tr_panel_monotonic_ms() + 8000;
         p->dirty = true;
