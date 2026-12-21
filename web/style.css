@@ -552,8 +552,10 @@ body.view-mode {
   line-height: 1.5;
   color: rgba(244, 244, 245, 0.72);
   white-space: pre-line;
-  max-height: 96px;
+  max-height: min(260px, 42vh);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 .updateProgressWrap {
   display: flex;
