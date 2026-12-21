@@ -10,98 +10,110 @@ enum BinaryInputFrame: Equatable {
     case magnify(phase: UInt8, hasPos: Bool, x: UInt16, y: UInt16, amount: Float)
 
     static func decode(_ data: Data) -> BinaryInputFrame? {
-        guard !data.isEmpty else { return nil }
-        return data.withUnsafeBytes { raw -> BinaryInputFrame? in
-            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
-            let count = raw.count
-            let tag = base[0]
-            switch tag {
-            case 0x01:
-                guard count == 10 else { return nil }
-                let mods = base[1]
-                let x = UInt16(base[2]) | (UInt16(base[3]) << 8)
-                let y = UInt16(base[4]) | (UInt16(base[5]) << 8)
-                let seq = UInt32(base[6])
-                    | (UInt32(base[7]) << 8)
-                    | (UInt32(base[8]) << 16)
-                    | (UInt32(base[9]) << 24)
-                return .mouseMove(modifiers: mods, x: x, y: y, seq: seq)
-            case 0x02, 0x03:
-                guard count == 11 else { return nil }
-                let mods = base[1]
-                let button = base[2]
-                let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
-                let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
-                let seq = UInt32(base[7])
-                    | (UInt32(base[8]) << 8)
-                    | (UInt32(base[9]) << 16)
-                    | (UInt32(base[10]) << 24)
-                return .mouseButton(down: tag == 0x02, modifiers: mods, button: button, x: x, y: y, seq: seq)
-            case 0x04:
-                guard count == 15 else { return nil }
-                let mods = base[1]
-                let flags = base[2]
-                let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
-                let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
-                let dxBits = UInt32(base[7])
-                    | (UInt32(base[8]) << 8)
-                    | (UInt32(base[9]) << 16)
-                    | (UInt32(base[10]) << 24)
-                let dyBits = UInt32(base[11])
-                    | (UInt32(base[12]) << 8)
-                    | (UInt32(base[13]) << 16)
-                    | (UInt32(base[14]) << 24)
-                let dx = Float(bitPattern: dxBits)
-                let dy = Float(bitPattern: dyBits)
-                guard dx.isFinite, dy.isFinite else { return nil }
-                return .wheel(
-                    modifiers: mods,
-                    isPixel: (flags & 1) != 0,
-                    hasCoords: (flags & 2) != 0,
-                    x: x,
-                    y: y,
-                    dx: dx,
-                    dy: dy
-                )
-            case 0x05, 0x06:
-                guard count >= 4 else { return nil }
-                let mods = base[1]
-                let isRepeat = base[2] != 0
-                let codeLen = Int(base[3])
-                guard codeLen > 0, count == 4 + codeLen else { return nil }
-                let codeBuf = UnsafeBufferPointer(start: base.advanced(by: 4), count: codeLen)
-                guard let code = String(bytes: codeBuf, encoding: .utf8) else { return nil }
-                return .key(down: tag == 0x05, modifiers: mods, isRepeat: isRepeat, code: code)
-            case 0x07:
-                guard count >= 3 else { return nil }
-                let byteLen = Int(UInt16(base[1]) | (UInt16(base[2]) << 8))
-                guard byteLen > 0, count >= 3 + byteLen else { return nil }
-                let textBuf = UnsafeBufferPointer(start: base.advanced(by: 3), count: byteLen)
-                guard let text = String(bytes: textBuf, encoding: .utf8) else { return nil }
-                return .text(text)
-            case 0x08:
-                guard count == 11 else { return nil }
-                let phase = base[1]
-                guard phase <= 2 else { return nil }
-                let hasPos = (base[2] & 1) != 0
-                let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
-                let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
-                let amountBits = UInt32(base[7])
-                    | (UInt32(base[8]) << 8)
-                    | (UInt32(base[9]) << 16)
-                    | (UInt32(base[10]) << 24)
-                let amount = Float(bitPattern: amountBits)
-                guard amount.isFinite else { return nil }
-                return .magnify(phase: phase, hasPos: hasPos, x: x, y: y, amount: amount)
-            default:
-                return nil
-            }
+        data.withUnsafeBytes { decode($0) }
+    }
+
+    static func decode(_ raw: UnsafeRawBufferPointer) -> BinaryInputFrame? {
+        guard !raw.isEmpty else { return nil }
+        guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let count = raw.count
+        let tag = base[0]
+        switch tag {
+        case 0x01:
+            guard count == 10 else { return nil }
+            let mods = base[1]
+            let x = UInt16(base[2]) | (UInt16(base[3]) << 8)
+            let y = UInt16(base[4]) | (UInt16(base[5]) << 8)
+            let seq = UInt32(base[6])
+                | (UInt32(base[7]) << 8)
+                | (UInt32(base[8]) << 16)
+                | (UInt32(base[9]) << 24)
+            return .mouseMove(modifiers: mods, x: x, y: y, seq: seq)
+        case 0x02, 0x03:
+            guard count == 11 else { return nil }
+            let mods = base[1]
+            let button = base[2]
+            let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
+            let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
+            let seq = UInt32(base[7])
+                | (UInt32(base[8]) << 8)
+                | (UInt32(base[9]) << 16)
+                | (UInt32(base[10]) << 24)
+            return .mouseButton(down: tag == 0x02, modifiers: mods, button: button, x: x, y: y, seq: seq)
+        case 0x04:
+            guard count == 15 else { return nil }
+            let mods = base[1]
+            let flags = base[2]
+            let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
+            let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
+            let dxBits = UInt32(base[7])
+                | (UInt32(base[8]) << 8)
+                | (UInt32(base[9]) << 16)
+                | (UInt32(base[10]) << 24)
+            let dyBits = UInt32(base[11])
+                | (UInt32(base[12]) << 8)
+                | (UInt32(base[13]) << 16)
+                | (UInt32(base[14]) << 24)
+            let dx = Float(bitPattern: dxBits)
+            let dy = Float(bitPattern: dyBits)
+            guard dx.isFinite, dy.isFinite else { return nil }
+            return .wheel(
+                modifiers: mods,
+                isPixel: (flags & 1) != 0,
+                hasCoords: (flags & 2) != 0,
+                x: x,
+                y: y,
+                dx: dx,
+                dy: dy
+            )
+        case 0x05, 0x06:
+            guard count >= 4 else { return nil }
+            let mods = base[1]
+            let isRepeat = base[2] != 0
+            let codeLen = Int(base[3])
+            guard codeLen > 0, count == 4 + codeLen else { return nil }
+            let codeBuf = UnsafeBufferPointer(start: base.advanced(by: 4), count: codeLen)
+            guard let code = String(bytes: codeBuf, encoding: .utf8) else { return nil }
+            return .key(down: tag == 0x05, modifiers: mods, isRepeat: isRepeat, code: code)
+        case 0x07:
+            guard count >= 3 else { return nil }
+            let byteLen = Int(UInt16(base[1]) | (UInt16(base[2]) << 8))
+            guard byteLen > 0, count >= 3 + byteLen else { return nil }
+            let textBuf = UnsafeBufferPointer(start: base.advanced(by: 3), count: byteLen)
+            guard let text = String(bytes: textBuf, encoding: .utf8) else { return nil }
+            return .text(text)
+        case 0x08:
+            guard count == 11 else { return nil }
+            let phase = base[1]
+            guard phase <= 2 else { return nil }
+            let hasPos = (base[2] & 1) != 0
+            let x = UInt16(base[3]) | (UInt16(base[4]) << 8)
+            let y = UInt16(base[5]) | (UInt16(base[6]) << 8)
+            let amountBits = UInt32(base[7])
+                | (UInt32(base[8]) << 8)
+                | (UInt32(base[9]) << 16)
+                | (UInt32(base[10]) << 24)
+            let amount = Float(bitPattern: amountBits)
+            guard amount.isFinite else { return nil }
+            return .magnify(phase: phase, hasPos: hasPos, x: x, y: y, amount: amount)
+        default:
+            return nil
         }
     }
 }
 
-@MainActor
-final class PlatformInputSession: NSObject {
+final class PlatformInputSession: NSObject, @unchecked Sendable {
+    private static let queueKey = DispatchSpecificKey<Bool>()
+    private static let queue: DispatchQueue = {
+        let queue = DispatchQueue(label: "com.reddawn.tailremote.input", qos: .userInteractive)
+        queue.setSpecific(key: queueKey, value: true)
+        return queue
+    }()
+    private static func perform<T>(_ body: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: queueKey) == true { return body() }
+        return queue.sync(execute: body)
+    }
+    private var stopped = false
     private let sessionID = UUID().uuidString
     private var display: CGDirectDisplayID
     private var bounds: CGRect
@@ -123,6 +135,7 @@ final class PlatformInputSession: NSObject {
         bounds = CGDisplayBounds(display)
         postEvent = { $0.post(tap: .cghidEventTap) }
         super.init()
+        Self.primeKeyboardLayoutSnapshot()
         NotificationCenter.default.addObserver(self, selector: #selector(updateBounds),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
@@ -135,17 +148,30 @@ final class PlatformInputSession: NSObject {
     }
 
     @objc private func updateBounds(_ notification: Notification) {
-        bounds = CGDisplayBounds(display)
+        Self.queue.async { [self] in bounds = CGDisplayBounds(display) }
     }
 
     func setDisplay(_ newDisplay: CGDirectDisplayID) {
-        guard newDisplay != display else { return }
-        releaseHeld()
-        display = newDisplay
-        bounds = CGDisplayBounds(newDisplay)
+        Self.queue.async { [self] in
+            guard !stopped, newDisplay != display else { return }
+            releaseHeldOnQueue()
+            display = newDisplay
+            bounds = CGDisplayBounds(newDisplay)
+        }
+    }
+
+    func stop() {
+        Self.queue.async { [self] in
+            stopped = true
+            releaseHeldOnQueue()
+        }
     }
 
     func releaseHeld() {
+        Self.perform { releaseHeldOnQueue() }
+    }
+
+    private func releaseHeldOnQueue() {
         if let pinchLocation { postMagnify(at: pinchLocation, phase: 4, amount: 0) }
         pinchLocation = nil
         for key in keysDown {
@@ -172,17 +198,27 @@ final class PlatformInputSession: NSObject {
 
     /// The session selects the display. Coordinates are normalized within its captured image.
     func handle(_ data: Data) {
-        if IsSecureEventInputEnabled(),
-           PrivilegedInputClient.shared.forward(sessionID: sessionID, display: display, data: data) {
-            forwardedToDaemon = true
-            return
+        data.withUnsafeBytes { handle($0) }
+    }
+
+    func handle(_ bytes: UnsafeRawBufferPointer) {
+        Self.perform {
+            guard !stopped else { return }
+            if IsSecureEventInputEnabled(),
+               PrivilegedInputClient.shared.forward(sessionID: sessionID, display: display, data: Data(bytes)) {
+                forwardedToDaemon = true
+                return
+            }
+            guard let frame = BinaryInputFrame.decode(bytes) else { return }
+            handleBinary(frame)
         }
-        handleDirect(data)
     }
 
     func handleDirect(_ data: Data) {
-        guard let frame = BinaryInputFrame.decode(data) else { return }
-        handleBinary(frame)
+        Self.perform {
+            guard !stopped, let frame = BinaryInputFrame.decode(data) else { return }
+            handleBinary(frame)
+        }
     }
 
     private func handleBinary(_ frame: BinaryInputFrame) {
@@ -454,8 +490,20 @@ final class PlatformInputSession: NSObject {
         return usANSIKeyStrokes[utf16]
     }
 
+    private static let layoutCacheLock = NSLock()
+    private static var layoutObserverInstalled = false
     private static var cachedLayoutSourceKey: String?
     private static var cachedLayoutASCIIMap: [UInt16: TextKeyStroke] = [:]
+
+    private static func primeKeyboardLayoutSnapshot() {
+        if Thread.isMainThread {
+            _ = refreshKeyboardLayoutASCIIMapOnMain()
+        } else {
+            DispatchQueue.main.async {
+                _ = refreshKeyboardLayoutASCIIMapOnMain()
+            }
+        }
+    }
 
     private static func inputSourceID(_ source: TISInputSource) -> String {
         guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return "" }
@@ -500,11 +548,39 @@ final class PlatformInputSession: NSObject {
     }
 
     static func currentKeyboardLayoutASCIIMap() -> [UInt16: TextKeyStroke] {
+        if Thread.isMainThread {
+            return refreshKeyboardLayoutASCIIMapOnMain()
+        }
+        let cached: [UInt16: TextKeyStroke]? = layoutCacheLock.withLock {
+            cachedLayoutSourceKey != nil ? cachedLayoutASCIIMap : nil
+        }
+        if let cached {
+            return cached
+        }
+        DispatchQueue.main.async {
+            _ = refreshKeyboardLayoutASCIIMapOnMain()
+        }
+        return usANSIKeyStrokes
+    }
+
+    private static func refreshKeyboardLayoutASCIIMapOnMain() -> [UInt16: TextKeyStroke] {
+        if !layoutObserverInstalled {
+            layoutObserverInstalled = true
+            DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+                object: nil,
+                queue: .main
+            ) { _ in
+                _ = refreshKeyboardLayoutASCIIMapOnMain()
+            }
+        }
         let current = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
         let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
         let cacheKey = "\(current.map(inputSourceID) ?? "")|\(ascii.map(inputSourceID) ?? "")"
-        if cachedLayoutSourceKey == cacheKey {
-            return cachedLayoutASCIIMap
+        if let existing: [UInt16: TextKeyStroke] = layoutCacheLock.withLock({
+            cachedLayoutSourceKey == cacheKey ? cachedLayoutASCIIMap : nil
+        }) {
+            return existing
         }
         var map: [UInt16: TextKeyStroke] = [:]
         map.reserveCapacity(95)
@@ -514,8 +590,10 @@ final class PlatformInputSession: NSObject {
         if let ascii, map.count < 95 {
             mergeLayoutASCIIMap(from: ascii, into: &map)
         }
-        cachedLayoutSourceKey = cacheKey
-        cachedLayoutASCIIMap = map
+        layoutCacheLock.withLock {
+            cachedLayoutSourceKey = cacheKey
+            cachedLayoutASCIIMap = map
+        }
         return map
     }
 

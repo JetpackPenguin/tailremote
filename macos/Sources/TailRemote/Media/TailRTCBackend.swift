@@ -63,6 +63,11 @@ final class TailRTCSession {
         set { stateLock.withLock { $0.onKeyframeRequest = newValue } }
     }
 
+    var inputSession: PlatformInputSession? {
+        get { stateLock.withLock { $0.inputSession } }
+        set { stateLock.withLock { $0.inputSession = newValue } }
+    }
+
     var rtc: OpaquePointer?
     private var callbackBox: TailRTCCallbackBox?
     private var callbackBoxPtr: Unmanaged<TailRTCCallbackBox>?
@@ -101,6 +106,8 @@ final class TailRTCSession {
     }
 
     struct SessionState: @unchecked Sendable {
+        var lastInputActivityNs: UInt64 = 0
+        var inputSession: PlatformInputSession?
         var onFrameDropped: (() -> Void)?
         var onKeyframeRequest: (() -> Void)?
         var lastKeyframeRequestCallbackNs: UInt64 = 0
@@ -207,6 +214,13 @@ final class TailRTCSession {
             guard let userData else { return }
             let box = Unmanaged<TailRTCCallbackBox>.fromOpaque(userData).takeUnretainedValue()
             guard let session = box.session else { return }
+            if let dataPtr, len > 0, dataPtr.pointee >= 0x01, dataPtr.pointee <= 0x08 {
+                if let input = session.inputSession {
+                    input.handle(UnsafeRawBufferPointer(start: dataPtr, count: len))
+                }
+                session.stateLock.withLock { $0.lastInputActivityNs = DispatchTime.now().uptimeNanoseconds }
+                return
+            }
             guard session.reserveInboundDCBudget(bytes: len) else {
                 TailRTCSession.logger.warning(
                     "Dropping inbound DataChannel message (\(len) bytes): pending delivery ceiling reached"
@@ -404,7 +418,7 @@ final class TailRTCSession {
                     continue
                 }
 
-                let lastActivityNs = self.lastInboundActivityNs
+                let lastActivityNs = max(self.lastInboundActivityNs, self.stateLock.withLock { $0.lastInputActivityNs })
                 guard nowNs >= lastActivityNs else { continue }
                 let silentNs = nowNs - lastActivityNs
                 if sawPeerRTCP && silentNs >= Self.connectedInactivityTimeoutNs {
@@ -725,6 +739,8 @@ final class TailRTCSession {
     func close() {
         guard !closed else { return }
         closed = true
+        inputSession?.stop()
+        inputSession = nil
         livenessTask?.cancel()
         livenessTask = nil
         endPacerSessionIfNeeded()
