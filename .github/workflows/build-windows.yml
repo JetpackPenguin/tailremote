@@ -102,6 +102,8 @@ jobs:
       - name: Run Windows unit and HTTP contract tests
         shell: pwsh
         run: |
+          python -m pip install --disable-pip-version-check -r windows/requirements-release.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release dependency installation failed' }
           ctest --test-dir "${{ steps.build.outputs.build_dir }}" -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw 'Windows unit tests failed' }
           $httpHost = Join-Path "${{ steps.build.outputs.out_dir }}" 'tailremote-http-test.exe'
