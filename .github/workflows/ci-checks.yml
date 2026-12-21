@@ -11,6 +11,7 @@ on:
       - 'tests/*.test.mjs'
       - 'tests/web_smoke.py'
       - 'tests/e2e/smoke/*'
+      - 'tests/e2e/datachannel-recovery.test.mjs'
       - 'tests/linux/test_tailhttp_contract.py'
       - 'tests/macos/test_release_contract.py'
       - 'tailrtc/**'
@@ -96,7 +97,7 @@ jobs:
                 linux=true
                 macos=true
                 ;;
-              tests/*.test.mjs|tests/web_smoke.py|tests/e2e/smoke/*)
+              tests/*.test.mjs|tests/web_smoke.py|tests/e2e/smoke/*|tests/e2e/datachannel-recovery.test.mjs)
                 web=true
                 ;;
               tailrtc/*)
@@ -144,6 +145,11 @@ jobs:
 
       - name: Run headless Chromium web smoke test
         run: python3 tests/web_smoke.py
+
+      - name: Run Chromium DataChannel recovery E2E
+        env:
+          WEB_E2E_CHROME: /usr/bin/google-chrome
+        run: node --test tests/e2e/datachannel-recovery.test.mjs
 
   tailrtc-tests:
     name: TailRTC C Unit Tests (ASan/UBSan)

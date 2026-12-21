@@ -226,6 +226,7 @@ export function initSession({
 
   function retire(session, { pageExit = false, deleteRemote = true } = {}) {
     if (!session) return;
+    session.stopInputRecovery?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
     clearFirstFrameWatchdog(session, false);
@@ -316,9 +317,11 @@ export function initSession({
       const pc = new RTCPeerConnection({ iceServers: [] });
       const channel = pc.createDataChannel('input');
       channel.binaryType = 'arraybuffer';
+      let inputFailed = false;
       const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
         pc,
+        isInputHealthy: () => !inputFailed && channel.readyState === 'open',
         sendInput: inputSender(channel, mouseChannel),
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
@@ -330,6 +333,14 @@ export function initSession({
         offerMaxSize: null,
       };
       current = session;
+      const recoverInput = () => {
+        if (current !== session) return;
+        inputFailed = true;
+        snapshotRtcStats(pc);
+        scheduleAutoReconnect(t('conn.lost'));
+      };
+      channel.onclose = channel.onerror = recoverInput;
+      session.stopInputRecovery = () => { channel.onclose = channel.onerror = null; };
       ov()?.startSlowConnectDiag(session);
       const onDisplayConfigChanged = onDisplayChange(session);
       const directionSwitched = (reason = t('conn.directionSwitched')) => {
@@ -702,7 +713,7 @@ export function initSession({
     if (ov()?.hostUpdating) return;
     current?.onFirstFrame?.();
     current?.onPresentationPlaying?.();
-    clearAutoReconnect(true);
+    if (current?.isInputHealthy()) clearAutoReconnect(true);
     const updatedVersion = ov()?.completedUpdateVersion ?? null;
     if (updatedVersion !== null) {
       getTransfer().showToast(t('update.completedToast', { version: updatedVersion }), 5000);
