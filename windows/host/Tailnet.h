@@ -7,6 +7,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 namespace tv {
 enum class TailnetErrKind { None, Transient, Fatal };
 enum class ServeRouteState {
@@ -268,6 +273,23 @@ TailnetResult readTailnet();
 std::vector<TailnetPeer> availableDesktops(
     const std::vector<TailnetPeer>& peers,
     std::function<void(const std::vector<TailnetPeer>&)> onPartial = nullptr);
+class PeerCache {
+public:
+    PeerCache();
+    ~PeerCache();
+    std::vector<TailnetPeer> get(const std::vector<TailnetPeer>& nodes, bool refresh = false);
+    std::vector<TailnetPeer> getFresh(const std::vector<TailnetPeer>& nodes);
+private:
+    std::vector<TailnetPeer> get(const std::vector<TailnetPeer>& nodes, bool refresh, bool wait);
+    void run();
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::atomic_bool stopping_{false};
+    bool requested_ = false, ready_ = false;
+    std::chrono::steady_clock::time_point refreshed_{};
+    std::vector<TailnetPeer> nodes_, peers_;
+    std::thread worker_;
+};
 bool reverseActive(const std::string& dns, bool switchDirection);
 std::string deviceName();
 std::string deviceType();

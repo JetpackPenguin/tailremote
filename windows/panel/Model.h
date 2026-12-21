@@ -227,8 +227,9 @@ struct DiscoverResult {
     std::vector<Peer> peers;
     bool complete = true;
 };
-inline std::optional<DiscoverResult> discover(bool progressive = false, size_t seen = 0) {
+inline std::optional<DiscoverResult> discover(bool progressive = false, size_t seen = 0, bool refresh = false) {
     std::wstring path = progressive ? (L"/api/peers?progressive=1&seen=" + std::to_wstring(seen)) : L"/api/peers";
+    if (refresh) path += (progressive ? L"&refresh=1" : L"?refresh=1");
     const std::wstring headers = originHeader();
     tv::http::RequestOptions opts;
     opts.method = L"GET";

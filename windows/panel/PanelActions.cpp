@@ -346,11 +346,11 @@ void beginDiscovery(bool background) {
     discovering = true;
     const bool progressive = peers.empty();
     auto owner = window;
-    std::thread([owner, progressive] {
+    std::thread([owner, progressive, background] {
         size_t seen = 0;
         for (int iter = 0; iter < 32; ++iter) {
             if (!IsWindow(owner)) return;
-            auto res = discover(progressive, seen);
+            auto res = discover(progressive, seen, !background && iter == 0);
             if (!res) {
                 auto payload = std::make_unique<std::optional<std::vector<Peer>>>(std::nullopt);
                 if (PostMessageW(owner, discovered, 1, (LPARAM)payload.get()))

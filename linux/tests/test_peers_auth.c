@@ -25,7 +25,11 @@ bool tr_tailscale_is_trusted_loopback_proxy(const char *peer_ip, uint16_t peer_p
 }
 
 /* Minimal stubs for non-/api/peers host symbols referenced by tr_host_http.c */
-uint64_t tr_host_now_ms(void) { return 1000; }
+uint64_t tr_host_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
 int tr_host_generate_direct_token(char *out, size_t cap) {
     snprintf(out, cap, "A3K9M7");
     return 0;
@@ -154,6 +158,36 @@ static void assert_peer_row_json(const char *body) {
     tr_json_free(arr);
 }
 
+static double precise_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000 + (double)ts.tv_nsec / 1000000;
+}
+
+static atomic_int probe_count;
+static void *slow_tls_peer(void *arg) {
+    int listener = *(int *)arg;
+    for (;;) {
+        int fd = accept(listener, NULL, NULL);
+        if (fd < 0) break;
+        atomic_fetch_add(&probe_count, 1);
+        usleep(300000);
+        close(fd);
+    }
+    return NULL;
+}
+typedef struct { uint16_t port; const char *request; const char *last_seen; } peer_call_t;
+static void *concurrent_peers(void *arg) {
+    peer_call_t *call = arg;
+    http_reply_t reply = send_http(call->port, call->request);
+    assert(reply.status == 200);
+    assert_peer_row_json(reply.body);
+    tr_jv_t *json = tr_json_parse(reply.body, strlen(reply.body));
+    assert(strcmp(tr_jv_str(tr_jv_get(tr_jv_at(json, 0), "lastSeen"), ""), call->last_seen) == 0);
+    tr_json_free(json);
+    return NULL;
+}
+
 int main(void) {
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
     char *dir = mkdtemp(tmpl);
@@ -191,6 +225,22 @@ int main(void) {
     snprintf(host->ts.peers[0].os, sizeof(host->ts.peers[0].os), "macOS");
     host->ts.peers[0].online = false;
 
+    int slow = socket(AF_INET, SOCK_STREAM, 0);
+    assert(slow >= 0);
+    int reuse = 1;
+    setsockopt(slow, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    struct sockaddr_in slow_addr = {.sin_family = AF_INET, .sin_port = htons(7443)};
+    slow_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    assert(bind(slow, (struct sockaddr *)&slow_addr, sizeof(slow_addr)) == 0);
+    assert(listen(slow, 16) == 0);
+    pthread_t slow_thread;
+    assert(pthread_create(&slow_thread, NULL, slow_tls_peer, &slow) == 0);
+    host->ts.peer_count = 2;
+    snprintf(host->ts.peers[1].id, sizeof(host->ts.peers[1].id), "slow-peer");
+    snprintf(host->ts.peers[1].dns, sizeof(host->ts.peers[1].dns), "127.0.0.1");
+    snprintf(host->ts.peers[1].os, sizeof(host->ts.peers[1].os), "linux");
+    host->ts.peers[1].online = true;
+
     assert(tr_host_start_http(host) == 0);
     uint16_t main_port = tailhttp_port(host->http);
     assert(main_port > 0);
@@ -209,9 +259,48 @@ int main(void) {
              "X-TailRemote-Local: %s\r\n"
              "Connection: close\r\n\r\n",
              (unsigned)main_port, host->local_key);
+    snprintf(host->ts.peers[0].last_seen, sizeof(host->ts.peers[0].last_seen), "first");
+    peer_call_t first = {main_port, req, "first"};
+    peer_call_t call = {main_port, req, "second"};
+    pthread_t callers[8];
+    double cold_start = precise_ms();
+    assert(pthread_create(&callers[0], NULL, concurrent_peers, &first) == 0);
+    while (atomic_load(&probe_count) == 0) usleep(1000);
+    pthread_mutex_lock(&host->mu);
+    snprintf(host->ts.peers[0].last_seen, sizeof(host->ts.peers[0].last_seen), "second");
+    pthread_mutex_unlock(&host->mu);
+    for (size_t i = 1; i < 8; ++i)
+        assert(pthread_create(&callers[i], NULL, concurrent_peers, &call) == 0);
+    for (size_t i = 0; i < 8; ++i) pthread_join(callers[i], NULL);
+    double cold_ms = precise_ms() - cold_start;
+    assert(cold_ms >= 250);
+    assert(atomic_load(&probe_count) == 1);
+    double warm_start = precise_ms();
     http_reply_t r = send_http(main_port, req);
     assert(r.status == 200);
     assert_peer_row_json(r.body);
+
+    double warm_ms = precise_ms() - warm_start;
+    assert(warm_ms < 10);
+    assert(atomic_load(&probe_count) == 1);
+    char manual[1024];
+    snprintf(manual, sizeof(manual), "GET /api/peers?refresh=1 HTTP/1.1\r\n"
+        "Host: 127.0.0.1:%u\r\nX-TailRemote-Local: %s\r\nConnection: close\r\n\r\n",
+        (unsigned)main_port, host->local_key);
+    warm_start = precise_ms();
+    assert(send_http(main_port, manual).status == 200);
+    assert(precise_ms() - warm_start < 10);
+    for (size_t i = 0; i < 8; ++i) assert(send_http(main_port, manual).status == 200);
+    usleep(400000);
+    assert(atomic_load(&probe_count) == 2);
+    usleep(5100000);
+    warm_start = precise_ms();
+    assert(send_http(main_port, req).status == 200);
+    assert(precise_ms() - warm_start < 10);
+    usleep(400000);
+    assert(atomic_load(&probe_count) == 3);
+    printf("peer cache: cold=%.3f ms warm=%.3f ms, 8 cold callers=1 sweep, manual/stale refresh=1 sweep each\n",
+           cold_ms, warm_ms);
 
     /* 2. Tailscale-authenticated remote request -> 200 */
     snprintf(req, sizeof(req),
@@ -292,13 +381,20 @@ int main(void) {
              "{\"enabled\":false}");
     assert(send_http(main_port, req).status == 403);
 
+    assert(send_http(main_port, manual).status == 200);
+    uint64_t stop_start = tr_host_now_ms();
     tailhttp_stop(host->direct_http);
     tailhttp_destroy(host->direct_http);
     tailhttp_stop(host->http);
     tailhttp_destroy(host->http);
+    tr_host_peers_stop(host);
+    assert(tr_host_now_ms() - stop_start < 1000);
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
     free(host);
+    shutdown(slow, SHUT_RDWR);
+    close(slow);
+    pthread_join(slow_thread, NULL);
 
     char wol_path[512];
     snprintf(wol_path, sizeof(wol_path), "%s/wol-cache.json", dir);

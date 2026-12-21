@@ -69,24 +69,25 @@ static void format_network_path(const tr_ts_peer_t *tp, char *out, size_t cap) {
     }
 }
 
-void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
-    (void)req;
+typedef struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    pthread_t worker;
+    tr_host_t *host;
+    atomic_bool stop;
+    bool requested;
+    bool ready;
+    uint64_t refreshed;
+    size_t count;
+    tr_host_peer_row_t rows[TR_TS_MAX_PEERS];
+} peer_cache_t;
 
-    tr_ts_status_t ts;
-    pthread_mutex_lock(&host->mu);
-    ts = host->ts;
-    pthread_mutex_unlock(&host->mu);
-
-    if (!ts.running || !ts.url[0]) {
-        tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
-        return;
-    }
-
+static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const atomic_bool *stop) {
     tr_host_probe_meta_t meta[TR_TS_MAX_PEERS];
     size_t job_count = 0;
 
-    for (size_t i = 0; i < ts.peer_count && job_count < TR_TS_MAX_PEERS; ++i) {
-        const tr_ts_peer_t *tp = &ts.peers[i];
+    for (size_t i = 0; i < ts->peer_count && job_count < TR_TS_MAX_PEERS; ++i) {
+        const tr_ts_peer_t *tp = &ts->peers[i];
         if (!is_desktop_os(tp->os) || !tp->online) continue;
         const char *target = tp->dns[0] ? tp->dns : tp->ipv4;
         if (!target[0]) continue;
@@ -110,14 +111,13 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
                 .timeout_ms = 2200,
                 .connect_timeout_ms = 1500,
                 .deadline_ms = 0,
-                .stop_flag = NULL,
+                .stop_flag = stop,
                 .measure_latency = true,
             };
             (void)tr_curl_probe_urls(items, job_count, &opts);
         }
     }
 
-    tr_host_peer_row_t rows[TR_TS_MAX_PEERS];
     size_t row_count = 0;
     tr_wol_cached_peer_t wol_updates[TR_WOL_MAX_CACHED_PEERS];
     size_t wol_update_count = 0;
@@ -202,12 +202,104 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         (void)tr_wol_cache_merge_and_save(wol_updates, wol_update_count);
     }
 
+    return row_count;
+}
+
+static void *refresh_peers(void *arg) {
+    peer_cache_t *cache = arg;
+    tr_host_peer_row_t rows[TR_TS_MAX_PEERS];
+    pthread_mutex_lock(&cache->mu);
+    while (!atomic_load(&cache->stop)) {
+        while (!cache->requested && !atomic_load(&cache->stop))
+            pthread_cond_wait(&cache->cv, &cache->mu);
+        if (atomic_load(&cache->stop)) break;
+        pthread_mutex_unlock(&cache->mu);
+        tr_ts_status_t ts;
+        pthread_mutex_lock(&cache->host->mu);
+        ts = cache->host->ts;
+        pthread_mutex_unlock(&cache->host->mu);
+        size_t count = sweep(rows, &ts, &cache->stop);
+        pthread_mutex_lock(&cache->mu);
+        memcpy(cache->rows, rows, count * sizeof(rows[0]));
+        cache->count = count;
+        cache->refreshed = tr_host_now_ms();
+        cache->ready = true;
+        cache->requested = false;
+        pthread_cond_broadcast(&cache->cv);
+    }
+    pthread_mutex_unlock(&cache->mu);
+    return NULL;
+}
+
+void tr_host_peers_stop(tr_host_t *host) {
+    peer_cache_t *cache = host->peer_cache;
+    if (!cache) return;
+    pthread_mutex_lock(&cache->mu);
+    atomic_store(&cache->stop, true);
+    pthread_cond_broadcast(&cache->cv);
+    pthread_mutex_unlock(&cache->mu);
+    pthread_join(cache->worker, NULL);
+    pthread_cond_destroy(&cache->cv);
+    pthread_mutex_destroy(&cache->mu);
+    free(cache);
+    host->peer_cache = NULL;
+}
+
+void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    tr_ts_status_t ts;
+    pthread_mutex_lock(&host->mu);
+    ts = host->ts;
+    if (!ts.running || !ts.url[0]) {
+        pthread_mutex_unlock(&host->mu);
+        tailhttp_send_json(conn, 200, "[]", 2, "X-Discovery-Complete: 1\r\n");
+        return;
+    }
+    peer_cache_t *cache = host->peer_cache;
+    if (!cache) {
+        cache = calloc(1, sizeof(*cache));
+        if (cache) {
+            cache->host = host;
+            atomic_init(&cache->stop, false);
+            pthread_mutex_init(&cache->mu, NULL);
+            pthread_cond_init(&cache->cv, NULL);
+            if (pthread_create(&cache->worker, NULL, refresh_peers, cache) != 0) {
+                pthread_cond_destroy(&cache->cv);
+                pthread_mutex_destroy(&cache->mu);
+                free(cache);
+                cache = NULL;
+            }
+        }
+        host->peer_cache = cache;
+    }
+    pthread_mutex_unlock(&host->mu);
+    if (!cache) {
+        tailhttp_send_error(conn, 500, "Failed to start peer discovery.", NULL, false);
+        return;
+    }
+    char refresh[8] = {0};
+    if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
+    tr_host_peer_row_t rows[TR_TS_MAX_PEERS];
+    pthread_mutex_lock(&cache->mu);
+    if (!cache->requested && (!cache->ready || tr_host_now_ms() - cache->refreshed >= 5000 ||
+                             strcmp(refresh, "1") == 0)) {
+        cache->requested = true;
+        pthread_cond_signal(&cache->cv);
+    }
+    while (!cache->ready) pthread_cond_wait(&cache->cv, &cache->mu);
+    size_t row_count = cache->count;
+    memcpy(rows, cache->rows, row_count * sizeof(rows[0]));
+    pthread_mutex_unlock(&cache->mu);
+
     tr_wol_cached_peer_t wol_cache[TR_WOL_MAX_CACHED_PEERS];
     size_t wol_count = tr_wol_cache_load(wol_cache, TR_WOL_MAX_CACHED_PEERS);
 
     for (size_t i = 0; i < ts.peer_count && row_count < TR_TS_MAX_PEERS; ++i) {
         const tr_ts_peer_t *tp = &ts.peers[i];
         if (!is_desktop_os(tp->os) || tp->online) continue;
+        bool live = false;
+        for (size_t j = 0; j < row_count; ++j)
+            if (strcmp(rows[j].id, tp->id) == 0) { live = true; break; }
+        if (live) continue;
         const tr_wol_cached_peer_t *cached =
             tr_wol_cache_find_by_id_or_dns(wol_cache, wol_count, tp->id, tp->dns);
         if (!cached) continue;

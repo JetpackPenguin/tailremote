@@ -423,7 +423,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 }
                 std::vector<TailnetPeer> onlinePeers;
                 if (!hasLocalMatch) {
-                    onlinePeers = availableDesktops(peersSnap);
+                    onlinePeers = state.peerCache.getFresh(peersSnap);
                 }
                 auto wr = wol::wakeInterfaces(targetInterfaces, {}, onlinePeers, deviceName());
                 if (!wr.ok) return replyError(res, wr.error, wr.httpStatus);

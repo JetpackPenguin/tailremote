@@ -37,6 +37,7 @@ struct HostState {
     std::mutex mutex;
     std::mutex displayModeMutex;
     Tailnet net;
+    PeerCache peerCache;
     DirectConfig directCfg;
     std::string directError;
     std::string lastSessionError;
@@ -55,14 +56,6 @@ struct HostState {
     std::function<std::vector<Display>()> available;
 
     explicit HostState(std::wstring transferDir = {}) : transfer(std::move(transferDir)) {}
-};
-struct ProgressiveDiscovery {
-    std::mutex mu;
-    std::condition_variable cv;
-    bool running = false;
-    bool finished = false;
-    std::vector<TailnetPeer> partial;
-    std::thread worker;
 };
 struct PeerNetworkInfo {
     std::string peerId;
@@ -105,6 +98,5 @@ void registerDirectAuth(http::Server& srv, HostState& state);
 void expireAuthFailures(HostState& state);
 void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
-void registerPeersRoute(http::Server& server, HostState& state, ProgressiveDiscovery& progDisc,
-                        std::atomic<bool>& quitting, std::function<void()> onLocalRequest = {});
+void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});
 } // namespace tv::host_detail

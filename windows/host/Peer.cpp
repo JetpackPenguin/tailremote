@@ -64,9 +64,10 @@ void sortPeersByName(std::vector<TailnetPeer>& list) {
     });
 }
 }
-std::vector<TailnetPeer> availableDesktops(
+static std::vector<TailnetPeer> sweepDesktops(
     const std::vector<TailnetPeer>& peers,
-    std::function<void(const std::vector<TailnetPeer>&)> onPartial) {
+    std::function<void(const std::vector<TailnetPeer>&)> onPartial,
+    const std::atomic_bool* stop = nullptr) {
     std::vector<TailnetPeer> desktopPeers;
     desktopPeers.reserve(peers.size());
     for (const auto& p : peers) {
@@ -75,8 +76,7 @@ std::vector<TailnetPeer> availableDesktops(
         }
     }
 
-    const bool streaming = static_cast<bool>(onPartial);
-    auto probePeer = [streaming](const TailnetPeer& peer) -> std::optional<TailnetPeer> {
+    auto probePeer = [](const TailnetPeer& peer) -> std::optional<TailnetPeer> {
         const auto& session = sharedSession();
         if (!session) return std::nullopt;
         std::wstring name(peer.dns.begin(), peer.dns.end());
@@ -88,16 +88,6 @@ std::vector<TailnetPeer> availableDesktops(
             double elapsedMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - started).count();
             bool viewing = response.root().boolean("viewing", false);
-            // On background refreshes, take a warm 1-RTT sample if the first probe paid cold TCP + TLS cost.
-            if (elapsedMs > 100.0 && !streaming) {
-                const auto warmStarted = std::chrono::steady_clock::now();
-                auto warm = requestOnConnection(connect, name, L"/api/device", false);
-                if (warm.isObject() && warm.root().str("service") == "tailremote") {
-                    elapsedMs = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - warmStarted).count();
-                    viewing = warm.root().boolean("viewing", viewing);
-                }
-            }
             TailnetPeer out;
             out.id = peer.id.empty() ? peer.dns : peer.id;
             const std::string rawName = response.root().str("name");
@@ -129,7 +119,7 @@ std::vector<TailnetPeer> availableDesktops(
     std::vector<TailnetPeer> found;
     std::mutex foundMutex;
     constexpr size_t kBatch = 16;
-    for (size_t base = 0; base < desktopPeers.size(); base += kBatch) {
+    for (size_t base = 0; base < desktopPeers.size() && (!stop || !stop->load()); base += kBatch) {
         const size_t count = std::min(kBatch, desktopPeers.size() - base);
         std::vector<std::thread> workers;
         workers.reserve(count);
@@ -162,29 +152,31 @@ std::vector<TailnetPeer> availableDesktops(
             if (w.joinable()) w.join();
         }
     }
-    // Re-read Tailscale status once after probing so Active/CurAddr/Relay reflect the fresh traffic.
     if (!found.empty()) {
-        auto latestRes = readTailnet();
-        if (latestRes.ok()) {
+        auto latest = readTailnet();
+        if (latest.ok()) {
             FlatMap<std::string, std::string> pathById, pathByDns;
-            for (const auto& node : latestRes.net.peers) {
+            for (const auto& node : latest.net.peers) {
                 auto path = node.activeNetworkPath();
                 if (path.empty()) continue;
                 if (!node.id.empty()) pathById[node.id] = path;
                 if (!node.dns.empty()) pathByDns[node.dns] = path;
             }
-            for (auto& p : found) {
-                if (auto it = pathById.find(p.id); it != pathById.end()) {
-                    p.networkPath = it->second;
-                } else if (auto it2 = pathByDns.find(p.dns); it2 != pathByDns.end()) {
-                    p.networkPath = it2->second;
+            for (auto& peer : found) {
+                if (auto it = pathById.find(peer.id); it != pathById.end()) {
+                    peer.networkPath = it->second;
+                } else if (auto it = pathByDns.find(peer.dns); it != pathByDns.end()) {
+                    peer.networkPath = it->second;
                 }
             }
         }
         wol::cacheOnlinePeers(found);
     }
+    return found;
+}
 
-    // Merge offline desktop peers that have a cached WoL MAC so the UI can wake them.
+static std::vector<TailnetPeer> mergeOffline(std::vector<TailnetPeer> found,
+                                            const std::vector<TailnetPeer>& peers) {
     auto cached = wol::loadCachedPeers();
     if (!cached.empty()) {
         std::vector<std::string> onlineKeys;
@@ -227,6 +219,54 @@ std::vector<TailnetPeer> availableDesktops(
     }
     sortPeersByName(found);
     return found;
+}
+PeerCache::PeerCache() : worker_([this] { run(); }) {}
+PeerCache::~PeerCache() {
+    {
+        std::lock_guard lock(mu_);
+        stopping_ = true;
+        cv_.notify_all();
+    }
+    worker_.join();
+}
+void PeerCache::run() {
+    std::unique_lock lock(mu_);
+    while (!stopping_) {
+        cv_.wait(lock, [&] { return stopping_ || requested_; });
+        if (stopping_) break;
+        auto nodes = nodes_;
+        lock.unlock();
+        auto found = sweepDesktops(nodes, nullptr, &stopping_);
+        lock.lock();
+        peers_ = std::move(found);
+        refreshed_ = std::chrono::steady_clock::now();
+        ready_ = true;
+        requested_ = false;
+        cv_.notify_all();
+    }
+}
+std::vector<TailnetPeer> PeerCache::getFresh(const std::vector<TailnetPeer>& nodes) {
+    return get(nodes, true, true);
+}
+std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, bool refresh) {
+    return get(nodes, refresh, false);
+}
+std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, bool refresh, bool wait) {
+    std::unique_lock lock(mu_);
+    if (!requested_ && (!ready_ || refresh ||
+        std::chrono::steady_clock::now() - refreshed_ >= std::chrono::seconds(5))) {
+        nodes_ = nodes;
+        requested_ = true;
+        cv_.notify_all();
+    }
+    cv_.wait(lock, [&] { return ready_ && (!wait || !requested_); });
+    auto snapshot = peers_;
+    lock.unlock();
+    return mergeOffline(std::move(snapshot), nodes);
+}
+std::vector<TailnetPeer> availableDesktops(const std::vector<TailnetPeer>& peers,
+    std::function<void(const std::vector<TailnetPeer>&)> onPartial) {
+    return mergeOffline(sweepDesktops(peers, std::move(onPartial)), peers);
 }
 bool reverseActive(const std::string& dns,bool switchDirection) {
     auto result=request(dns,L"/api/control-state",switchDirection);

@@ -113,6 +113,7 @@ struct tr_host {
     tr_transfer_t *transfer;
     tr_input_t *input;
     tr_ts_status_t ts;
+    void *peer_cache;
     tr_omarchy_theme_t omarchy;
     tr_sleep_inhibit_t sleep_inhibit;
     tr_update_info_t update;
@@ -181,6 +182,7 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                          const tailhttp_req_t *req, bool is_direct_req, bool local);
 
 /* tr_host_peers.c */
+void tr_host_peers_stop(tr_host_t *host);
 void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 
 /* tr_host_media.c */
