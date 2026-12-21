@@ -218,5 +218,13 @@ mkdir -p "$OUT_DIR"
 DEB_PATH="${OUT_DIR}/tailremote_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group -Zxz -z9 -Sextreme "$STAGE_DIR" "$DEB_PATH"
 
+if [[ "$ARCH" == "amd64" ]]; then
+    DATA_FILTERS=(--x86 --lzma2=preset=9e,dict=1MiB,lc=4,lp=0,pb=0,mf=bt2,nice=128,depth=1024)
+else
+    DATA_FILTERS=(--lzma2=preset=9e,dict=1MiB,lc=1,lp=2,pb=2,mf=bt2,nice=64,depth=0)
+fi
+dpkg-deb --fsys-tarfile "$DEB_PATH" | xz -T1 -c "${DATA_FILTERS[@]}" > "${WORK_DIR}/data.tar.xz"
+ar rD "$DEB_PATH" "${WORK_DIR}/data.tar.xz"
+
 DEB_BYTES="$(wc -c < "$DEB_PATH" | tr -d ' ')"
 echo "Built ${DEB_PATH} (${DEB_BYTES} bytes)"
