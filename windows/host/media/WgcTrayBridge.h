@@ -19,7 +19,7 @@ public:
         const std::wstring& displayName, UINT width, UINT height, bool showCursor,
         bool hdr = false, BridgeConnectStatus* statusOut = nullptr);
     ~WgcBridgeClient();
-    BridgeResult read(unsigned timeout, bool showCursor, const std::function<bool(ID3D11Texture2D*)>& convert);
+    BridgeResult read(unsigned timeout, bool showCursor, const std::function<bool(ID3D11Texture2D*, uint64_t)>& convert);
 private:
     struct State;
     explicit WgcBridgeClient(std::unique_ptr<State> state);

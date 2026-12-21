@@ -75,11 +75,10 @@ void test_media_clock_contract(void)
 #else
     uint64_t host_ns = tailrtc_now_ms() * 1000000ULL;
 #endif
+    host_ns -= 17000000ULL;
     tailrtc_set_media_clock(rtc, host_ns);
     uint64_t anchor_ms = rtc->rtp_sender.clock_mono_ms;
-#if defined(__APPLE__)
     CHECK(anchor_ms == host_ns / 1000000ULL);
-#endif
     uint64_t now_ms;
     do {
         now_ms = tailrtc_media_now_ms();

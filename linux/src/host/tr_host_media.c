@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static uint16_t read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
@@ -28,10 +29,7 @@ static void on_encoded_packet(const tr_encoded_pkt_t *pkt, void *userdata) {
     if (!s || !s->rtc || !pkt || !pkt->data || pkt->size == 0) return;
     if (s->enc && tr_encoder_codec(s->enc) != s->codec) return;
 
-    if (s->first_video_pts_us == 0) s->first_video_pts_us = pkt->pts_us;
-    int64_t delta_us = pkt->pts_us - s->first_video_pts_us;
-    if (delta_us < 0) delta_us = 0;
-    uint32_t rtp_ts = (uint32_t)(((uint64_t)delta_us * 90ULL) / 1000ULL);
+    uint32_t rtp_ts = (uint32_t)(((uint64_t)pkt->pts_us * 90ULL) / 1000ULL);
 
     tailrtc_video_frame_t vf;
     memset(&vf, 0, sizeof(vf));
@@ -160,16 +158,16 @@ static void on_audio_packet(const uint8_t *opus_data, size_t opus_len,
                             int64_t pts_us, void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
     if (!s || !s->rtc || !opus_data || opus_len == 0) return;
-    if (s->first_audio_pts_us == 0) s->first_audio_pts_us = pts_us;
-    int64_t delta_us = pts_us - s->first_audio_pts_us;
-    if (delta_us < 0) delta_us = 0;
-    uint32_t rtp_ts = (uint32_t)(((uint64_t)delta_us * 48ULL) / 1000ULL);
+    uint32_t rtp_ts = (uint32_t)(((uint64_t)pts_us * 48ULL) / 1000ULL);
     tailrtc_send_audio_packet(s->rtc, opus_data, opus_len, rtp_ts);
 }
 
 static void on_rtc_connected(void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
     if (!s || atomic_load(&s->tearing_down)) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    tailrtc_set_media_clock(s->rtc, (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec);
     atomic_store(&s->connected, true);
     atomic_store(&s->disconnected_ms, 0);
     atomic_store(&s->force_idr, true);

@@ -19,11 +19,7 @@ void tailrtc_set_media_clock(tailrtc_t *rtc, uint64_t host_time_ns)
     if (!rtc) {
         return;
     }
-#if defined(__APPLE__)
     uint64_t now_ms = host_time_ns / 1000000ULL;
-#else
-    uint64_t now_ms = tailrtc_media_now_ms();
-#endif
     uint64_t seconds = host_time_ns / 1000000000ULL;
     uint64_t remainder = host_time_ns % 1000000000ULL;
     tailrtc_mutex_lock(&rtc->send_lock);

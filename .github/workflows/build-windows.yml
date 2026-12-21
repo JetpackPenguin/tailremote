@@ -12,6 +12,7 @@ on:
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
       - 'tests/windows/**'
+      - 'tests/media/**'
       - '.github/workflows/build-windows.yml'
   pull_request:
     branches:
@@ -24,6 +25,7 @@ on:
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
       - 'tests/windows/**'
+      - 'tests/media/**'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 

@@ -211,6 +211,12 @@ option(TAILREMOTE_BUILD_TESTS "Build Windows unit tests" OFF)
 if(TAILREMOTE_BUILD_TESTS)
   enable_testing()
 
+  add_executable(test_media_clock ../tests/media/media_clock_contract.c)
+  target_include_directories(test_media_clock PRIVATE ../shared)
+  set_target_properties(test_media_clock PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+  target_compile_options(test_media_clock PRIVATE /W4 /WX)
+  add_test(NAME test_media_clock COMMAND test_media_clock)
+
   add_executable(test_json tests/test_json.cpp host/json/Json.cpp)
   target_include_directories(test_json PRIVATE host host/json)
   add_test(NAME test_json COMMAND test_json)

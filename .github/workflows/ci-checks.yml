@@ -13,6 +13,7 @@ on:
       - 'tests/e2e/smoke/*'
       - 'tests/e2e/datachannel-recovery.test.mjs'
       - 'tests/linux/test_tailhttp_contract.py'
+      - 'tests/media/**'
       - 'tests/macos/test_release_contract.py'
       - 'tailrtc/**'
       - 'linux/**'
@@ -109,7 +110,7 @@ jobs:
                 linux=true
                 macos=true
                 ;;
-              linux/*|tests/linux/test_tailhttp_contract.py)
+              linux/*|tests/linux/test_tailhttp_contract.py|tests/media/*)
                 linux=true
                 ;;
               macos/*|tests/macos/*|.github/workflows/release.yml)

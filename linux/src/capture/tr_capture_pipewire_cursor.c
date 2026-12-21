@@ -154,7 +154,11 @@ uint32_t tr_pw_build_buffer_meta_params(struct spa_pod_builder *b,
             (int32_t)(sizeof(struct spa_meta_cursor) + sizeof(struct spa_meta_bitmap) + 64 * 64 * 4),
             (int32_t)sizeof(struct spa_meta_cursor),
             (int32_t)(sizeof(struct spa_meta_cursor) + sizeof(struct spa_meta_bitmap) + 512 * 512 * 4)));
-    return 2u;
+    out[2] = spa_pod_builder_add_object(
+        b, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+        SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
+        SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_header)));
+    return 3u;
 }
 
 void tr_pw_update_cursor_meta(tr_pw_cursor_state_t *cs,

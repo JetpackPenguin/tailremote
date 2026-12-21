@@ -16,7 +16,7 @@
 namespace tv {
 namespace {
 constexpr DWORD attached = 2; // Client opened both named objects.
-constexpr DWORD protocol = 0x32434757; // WGC2
+constexpr DWORD protocol = 0x33434757; // WGC3
 enum class Status : DWORD { Starting, Ready, Unsupported, Recreate, Failed };
 struct StartRequest {
     DWORD version = protocol;
@@ -52,6 +52,25 @@ public:
     HANDLE get() const noexcept { return h_; }
     HANDLE* put() noexcept { reset(); return &h_; }
     explicit operator bool() const noexcept { return h_ != nullptr; }
+};
+
+struct CaptureClock {
+    ScopedHandle mapping;
+    uint64_t* value = nullptr;
+    ~CaptureClock() { if (value) UnmapViewOfFile(value); }
+    bool create(const std::wstring& name, SECURITY_ATTRIBUTES* security) {
+        mapping.reset(CreateFileMappingW(INVALID_HANDLE_VALUE, security, PAGE_READWRITE,
+                                         0, sizeof(uint64_t), (name + L".Clock").c_str()));
+        if (!mapping || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        value = static_cast<uint64_t*>(MapViewOfFile(mapping.get(), FILE_MAP_WRITE, 0, 0, sizeof(uint64_t)));
+        return value != nullptr;
+    }
+    bool open(const std::wstring& name) {
+        mapping.reset(OpenFileMappingW(FILE_MAP_READ, FALSE, (name + L".Clock").c_str()));
+        if (!mapping) return false;
+        value = static_cast<uint64_t*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, sizeof(uint64_t)));
+        return value != nullptr;
+    }
 };
 
 struct ScopedRoInit {
@@ -202,17 +221,20 @@ bool serveCapture(HANDLE pipe, const StartRequest& request, Security& security, 
     ScopedHandle event(CreateEventW(&security.attributes, FALSE, FALSE, (name + L".Frame").c_str()));
     if (!event) return false;
     if (GetLastError() == ERROR_ALREADY_EXISTS) return true;
+    CaptureClock clock;
+    if (!clock.create(name, &security.attributes)) return false;
     auto capture = GraphicsCapture::create(target.monitor, device.Get(), nullptr, request.cursor != 0, true,
                                            nullptr, &unsupportedOut, hdr);
     if (!capture) return false;
     if (!send(pipe, reply)) return true;
     ScopedTimerResolution timerResolution(1);
 
-    auto tryPublish = [&](ID3D11Texture2D* src, DWORD waitMs, bool& failedOut) -> bool {
+    auto tryPublish = [&](ID3D11Texture2D* src, uint64_t captureNs, DWORD waitMs, bool& failedOut) -> bool {
         HRESULT acquired = mutex->AcquireSync(1, 0);
         if (acquired == WAIT_TIMEOUT) acquired = mutex->AcquireSync(0, waitMs);
         if (acquired == WAIT_TIMEOUT) return false;
         if (acquired != S_OK) { failedOut = true; return false; }
+        *clock.value = captureNs;
         context->CopyResource(texture.Get(), src);
         context->Flush();
         if (FAILED(mutex->ReleaseSync(1)) || !SetEvent(event.get())) {
@@ -225,6 +247,7 @@ bool serveCapture(HANDLE pipe, const StartRequest& request, Security& security, 
     auto attachDeadline = GetTickCount64() + 1000;
     bool clientReady = false;
     bool hasPending = false;
+    uint64_t pendingCaptureNs = 0;
     while (!quitting) {
         DWORD cursor{};
         auto control = receive(pipe, cursor);
@@ -249,15 +272,16 @@ bool serveCapture(HANDLE pipe, const StartRequest& request, Security& security, 
                 actual.Width != desc.Width || actual.Height != desc.Height ||
                 actual.Format != desc.Format;
             if (resized) return;
-            if (tryPublish(frame, 0, failed)) {
+            if (tryPublish(frame, capture->captureTimeNs(), 0, failed)) {
                 hasPending = false;
             } else if (!failed) {
                 context->CopyResource(latest.Get(), frame);
+                pendingCaptureNs = capture->captureTimeNs();
                 hasPending = true;
             }
         }, &readErr);
         if (!failed && !readErr && !resized && hasPending) {
-            if (tryPublish(latest.Get(), 1, failed)) {
+            if (tryPublish(latest.Get(), pendingCaptureNs, 1, failed)) {
                 hasPending = false;
             }
         }
@@ -375,6 +399,7 @@ void runWgcTrayBridgeServer(const std::atomic_bool& quitting) {
 struct WgcBridgeClient::State {
     ScopedHandle pipe;
     ScopedHandle event;
+    CaptureClock clock;
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<IDXGIKeyedMutex> mutex;
     bool cursor{};
@@ -436,6 +461,7 @@ std::unique_ptr<WgcBridgeClient> WgcBridgeClient::connect(ID3D11Device* device, 
     if (desc.Width != width || desc.Height != height || desc.Format != expectedFormat) return {};
     if (FAILED(state->texture.As(&state->mutex))) return {};
     state->event.reset(OpenEventW(SYNCHRONIZE, FALSE, (name + L".Frame").c_str()));
+    if (!state->clock.open(name)) return {};
     if (!state->event || !send(state->pipe.get(), attached)) return {};
     state->cursor = showCursor;
     if (statusOut) *statusOut = BridgeConnectStatus::Connected;
@@ -443,7 +469,7 @@ std::unique_ptr<WgcBridgeClient> WgcBridgeClient::connect(ID3D11Device* device, 
 }
 
 BridgeResult WgcBridgeClient::read(unsigned timeout, bool showCursor,
-    const std::function<bool(ID3D11Texture2D*)>& convert) {
+    const std::function<bool(ID3D11Texture2D*, uint64_t)>& convert) {
     auto& state = *state_;
     bool update = state.cursor != showCursor;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
@@ -467,7 +493,7 @@ BridgeResult WgcBridgeClient::read(unsigned timeout, bool showCursor,
         if (signaled == WAIT_OBJECT_0) {
             auto acquired = state.mutex->AcquireSync(1, 0);
             if (acquired == S_OK) {
-                const bool converted = convert(state.texture.Get());
+                const bool converted = convert(state.texture.Get(), *state.clock.value);
                 const HRESULT rel = state.mutex->ReleaseSync(0);
                 return (converted && rel == S_OK) ? BridgeResult::Frame : BridgeResult::Disconnected;
             }

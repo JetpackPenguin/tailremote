@@ -85,8 +85,6 @@ typedef struct tr_session {
     char backend[64];
     char last_error[128];
     bool codec_renegotiate_sent;
-    int64_t first_video_pts_us;
-    int64_t first_audio_pts_us;
     uint32_t last_pointer_seq;
 } tr_session_t;
 

@@ -253,6 +253,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_media_clock ../tests/media/media_clock_contract.c)
+  target_include_directories(test_media_clock PRIVATE "${TR_SHARED_DIR}")
+  target_compile_options(test_media_clock PRIVATE -Wall -Wextra -Werror)
+  add_test(NAME test_media_clock COMMAND test_media_clock)
+
   add_executable(test_cursor_hash tests/test_cursor_hash.c
     src/capture/tr_cursor_hash.c src/capture/cursor/tr_cursor_theme.c)
   target_include_directories(test_cursor_hash PRIVATE include src)
@@ -493,6 +498,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_BINARY_DIR}"
+    "${TR_SHARED_DIR}"
   )
   target_compile_definitions(test_portal_pipewire PRIVATE _GNU_SOURCE)
   target_compile_options(test_portal_pipewire PRIVATE

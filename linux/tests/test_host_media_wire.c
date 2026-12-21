@@ -75,6 +75,7 @@ int tailrtc_send_datachannel(tailrtc_t *rtc, const char *utf8, size_t len) {
     return 0;
 }
 
+void tailrtc_set_media_clock(tailrtc_t *rtc, uint64_t host_time_ns) { (void)rtc; (void)host_time_ns; }
 tailrtc_t *tailrtc_create(const tailrtc_config_t *config) { (void)config; return NULL; }
 void tailrtc_destroy(tailrtc_t *rtc) { (void)rtc; }
 int tailrtc_send_video_frame_ex(tailrtc_t *rtc, const tailrtc_video_frame_t *frame) { (void)rtc; (void)frame; return 0; }

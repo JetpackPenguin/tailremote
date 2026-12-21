@@ -3,6 +3,7 @@
 #endif
 
 #include "tr_capture_pipewire.h"
+#include "media_clock.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -64,7 +65,7 @@ static int pw_push_format_params_locked(tr_capture_pw_t *pw,
                                         bool include_buf_meta) {
     uint8_t pod_buf[2560];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pod_buf, sizeof(pod_buf));
-    const struct spa_pod *params[6];
+    const struct spa_pod *params[7];
     uint32_t n_params = tr_pw_build_enum_format_params(
         &b, params, (uint32_t)atomic_load(&pw->target_fps), offer_dmabuf, fixated_mod,
         mod, fix_fmt, fix_size, fix_fps, req_w, req_h);
@@ -81,7 +82,7 @@ static void update_buffer_params_locked(tr_capture_pw_t *pw) {
     }
     uint8_t pod_buf[512];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pod_buf, sizeof(pod_buf));
-    const struct spa_pod *params[2];
+    const struct spa_pod *params[3];
     uint32_t n = tr_pw_build_buffer_meta_params(&b, params, pw_wants_dmabuf(pw) && pw->has_modifier);
     pw_stream_update_params(pw->stream, params, n);
 }
@@ -245,7 +246,7 @@ static void on_portal_session_closed_cb(void *userdata) {
     }
 }
 
-static void emit_buffer(tr_capture_pw_t *pw, struct pw_buffer *b) {
+static void emit_buffer(tr_capture_pw_t *pw, struct pw_buffer *b, bool captured) {
     struct spa_data *d = &b->buffer->datas[0];
     tr_frame_t frame;
     memset(&frame, 0, sizeof(frame));
@@ -253,7 +254,10 @@ static void emit_buffer(tr_capture_pw_t *pw, struct pw_buffer *b) {
     frame.height     = pw->height;
     frame.drm_format = pw->drm_format;
     frame.dmabuf_fd  = -1;
-    frame.pts_us     = mono_us();
+    const struct spa_meta_header *header = spa_buffer_find_meta_data(
+        b->buffer, SPA_META_Header, sizeof(struct spa_meta_header));
+    frame.pts_us = captured && header && header->pts >= 0 ? header->pts / 1000LL : mono_us();
+    frame.pts_us = (int64_t)tr_media_video_pts_us(&pw->last_video_pts_us, (uint64_t)frame.pts_us);
     frame.has_cursor_shape = pw->cursor.shape_known;
     frame.cursor_shape = pw->cursor.shape;
 
@@ -321,7 +325,7 @@ static void on_pw_settle_event(void *userdata, uint64_t count) {
     (void)count;
     tr_capture_pw_t *pw = userdata;
     if (!atomic_load(&pw->stopping) && pw->last_buffer) {
-        emit_buffer(pw, pw->last_buffer);
+        emit_buffer(pw, pw->last_buffer, false);
     }
 }
 
@@ -336,6 +340,7 @@ static void on_stream_process(void *userdata) {
         atomic_store_explicit(&pw->has_loop_tid, true, memory_order_release);
     }
 
+    bool captured = false;
     struct pw_buffer *b;
     while ((b = pw_stream_dequeue_buffer(pw->stream))) {
         if (!pw->has_format || !pw->on_frame || !b->buffer || b->buffer->n_datas < 1) {
@@ -349,11 +354,12 @@ static void on_stream_process(void *userdata) {
             !(d->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED)) {
             if (pw->last_buffer) pw_stream_queue_buffer(pw->stream, pw->last_buffer);
             pw->last_buffer = b;
+            captured = true;
         } else {
             pw_stream_queue_buffer(pw->stream, b);
         }
     }
-    if (pw->last_buffer) emit_buffer(pw, pw->last_buffer);
+    if (pw->last_buffer) emit_buffer(pw, pw->last_buffer, captured);
 }
 
 static const struct pw_stream_events k_pw_stream_events = {

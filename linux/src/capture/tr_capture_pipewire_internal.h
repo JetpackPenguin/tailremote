@@ -34,6 +34,7 @@ struct tr_capture_pw {
     struct spa_source *revoke_event;
     struct spa_source *settle_event;
     struct pw_buffer *last_buffer;
+    uint64_t last_video_pts_us;
 
     uint32_t width;
     uint32_t height;
