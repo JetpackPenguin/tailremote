@@ -1,7 +1,6 @@
 import AppKit
 import Carbon
 import Network
-import ServiceManagement
 
 @main
 @MainActor
@@ -16,6 +15,7 @@ enum TailRemoteApp {
         if CommandLine.arguments.count == 1 {
             TailRemoteCLI.activateExistingIfRunning()
         }
+        PlatformStatusCache.shared.invalidate()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -94,20 +94,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
 
-        let defaults = UserDefaults.standard
-        if !uiTestMode && !defaults.bool(forKey: "ConfiguredLoginItem") {
-            let loginItem = SMAppService.mainApp
-            do {
-                if loginItem.status != .enabled && loginItem.status != .requiresApproval {
-                    try loginItem.register()
-                }
-                defaults.set(true, forKey: "ConfiguredLoginItem")
-            } catch {
-                NSLog("TailRemote login item: %@", error.localizedDescription)
-            }
-            PlatformStatusCache.shared.invalidate()
-        }
-
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")
         let transfer = host.transfer
         server = HostHTTPServer(
@@ -154,10 +140,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("TailRemote HTTP: %@", error.localizedDescription)
             }
         }
-        if !loginLaunch { showMainWindow(refreshPeers: false) }
+        let presentation = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let status = await PlatformStatusCache.shared.snapshot()
+            if !loginLaunch { self.showMainWindow(refreshPeers: false, initialStatus: status) }
+            if uiTestMode { return }
+            if let registration = LoginItemService.configureIfNeeded() {
+                Task { @MainActor [weak self] in
+                    await registration.value
+                    self?.mainWindow?.model.refreshLocal()
+                }
+            }
+        }
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         if uiTestMode {
             Task { @MainActor [weak self] in
+                await presentation.value
                 guard let self else { return }
                 do { try await self.server.waitUntilListening() }
                 catch {
@@ -174,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
         Task { [weak self] in
+            await presentation.value
             guard let self else { return }
             do {
                 try await self.server.waitUntilListening()
@@ -661,11 +660,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showMainWindow(refreshPeers: true)
     }
 
-    func showMainWindow(refreshPeers: Bool) {
+    func showMainWindow(refreshPeers: Bool, initialStatus: PlatformStatusCache.Snapshot? = nil) {
         if mainWindow == nil {
             let model = HubViewModel(
                 host: host,
                 updater: updater,
+                initialStatus: initialStatus,
                 onSyncTailnet: { [weak self] done in
                     Task {
                         await self?.syncTailnetStatus()

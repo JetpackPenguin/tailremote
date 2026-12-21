@@ -166,7 +166,7 @@ final class AppUpdater {
             state = .checking
         }
 
-        _ = fetchManifest { [weak self] result in
+        fetchManifest { [weak self] result in
             guard let self else {
                 completion?(nil)
                 return

@@ -59,7 +59,8 @@ final class MainWindowController: NSObject {
     }
 
     func show(refreshPeers shouldRefresh: Bool = true) {
-        if window == nil {
+        let isInitialPresentation = window == nil
+        if isInitialPresentation {
             let controller = HubViewController(model: model) { [weak self] desiredHeight in
                 self?.fitWindowHeight(to: desiredHeight)
             }
@@ -91,7 +92,7 @@ final class MainWindowController: NSObject {
         #else
         let uiTestMode = false
         #endif
-        if !uiTestMode { model.refreshLocal() }
+        if !uiTestMode && !isInitialPresentation { model.refreshLocal() }
         (window?.contentViewController as? HubViewController)?.render(model.makeState())
         suppressNextBecomeKeyRefresh = !shouldRefresh && !(window?.isKeyWindow ?? false)
         NSApp.setActivationPolicy(.regular)
@@ -117,11 +118,11 @@ final class MainWindowController: NSObject {
         if UITestHarness.isEnabled(CommandLine.arguments) { return }
         #endif
         model.updater.checkIfStale()
-        model.refreshLocal()
         if suppressNextBecomeKeyRefresh {
             suppressNextBecomeKeyRefresh = false
             return
         }
+        model.refreshLocal()
         model.refreshViewingPeers()
         model.refreshPeers()
     }

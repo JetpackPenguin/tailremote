@@ -75,8 +75,7 @@ final class HubViewModel {
     struct ServiceHooks {
         var launchAtLoginStatus: @MainActor () -> SMAppService.Status = { SMAppService.mainApp.status }
         var setLaunchAtLogin: @MainActor (Bool) async throws -> Void = { enabled in
-            if enabled { try SMAppService.mainApp.register() }
-            else { try await SMAppService.mainApp.unregister() }
+            try await LoginItemService.setEnabled(enabled)
         }
         var lockScreenStatus: @MainActor () -> SMAppService.Status = { PrivilegedDaemonService.service.status }
         var setLockScreen: @MainActor (Bool) throws -> Void = { try PrivilegedDaemonService.setEnabled($0) }
@@ -217,6 +216,7 @@ final class HubViewModel {
     init(
         host: HostController,
         updater: AppUpdater? = nil,
+        initialStatus: PlatformStatusCache.Snapshot? = nil,
         onSyncTailnet: @escaping (@escaping @MainActor () -> Void) -> Void,
         onOpenPeer: @escaping (DesktopPeer) -> Void,
         onPeersUpdated: @escaping ([DesktopPeer]) -> Void,
@@ -228,7 +228,7 @@ final class HubViewModel {
         self.onOpenPeer = onOpenPeer
         self.onPeersUpdated = onPeersUpdated
         self.readRecent = readRecent
-        refreshLocal()
+        refreshLocal(status: initialStatus)
     }
 
     deinit {
@@ -295,17 +295,24 @@ final class HubViewModel {
         }
     }
 
-    func refreshLocal() {
+    func refreshLocal(status: PlatformStatusCache.Snapshot? = nil) {
         performBatch {
             deviceName = Host.current().localizedName ?? "Mac"
             remoteURL = host.access?.url.absoluteString
             networkError = host.networkError
             displayError = host.displayError
-            let perms = PlatformPermissions.status()
-            screenRecording = perms["screen"] ?? false
-            accessibility = perms["control"] ?? false
-            launchAtLogin = serviceHooks.launchAtLoginStatus() == .enabled
-            lockScreenAccess = serviceHooks.lockScreenStatus() == .enabled
+            if let status {
+                screenRecording = status.screenRecording
+                accessibility = status.accessibility
+                launchAtLogin = status.launchAtLogin
+                lockScreenAccess = status.lockScreenAccess
+            } else {
+                let perms = PlatformPermissions.status()
+                screenRecording = perms["screen"] ?? false
+                accessibility = perms["control"] ?? false
+                launchAtLogin = serviceHooks.launchAtLoginStatus() == .enabled
+                lockScreenAccess = serviceHooks.lockScreenStatus() == .enabled
+            }
             let prevConnections = connections
             connections = host.media.sessionCount
             if prevConnections == 0 && connections > 0 {
