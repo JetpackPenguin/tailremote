@@ -254,8 +254,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_cursor_hash tests/test_cursor_hash.c
-    src/capture/tr_cursor_hash.c src/capture/cursor/tr_cursor_theme.c
-    src/capture/tr_capture_pipewire_cursor.c)
+    src/capture/tr_cursor_hash.c src/capture/cursor/tr_cursor_theme.c)
   target_include_directories(test_cursor_hash PRIVATE include src)
   target_compile_options(test_cursor_hash PRIVATE -Wall -Wextra -Werror)
   add_test(NAME test_cursor_hash COMMAND test_cursor_hash)

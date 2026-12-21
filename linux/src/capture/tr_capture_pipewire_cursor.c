@@ -374,22 +374,13 @@ void tr_pw_cursor_state_handle_meta(tr_pw_cursor_state_t *cs,
                                     int32_t *out_y,
                                     bool *out_has_pos) {
     if (!cs) return;
-    if (cursor_id == 0u) {
-        cs->shape = 1;
-        cs->shape_known = true;
-        tr_pw_cursor_state_set_cursor_visible(cs, false);
-        return;
-    }
+    if (cursor_id == 0u) return;
     if (out_x) *out_x = pos_x;
     if (out_y) *out_y = pos_y;
     if (out_has_pos) *out_has_pos = true;
 
-    if (!has_bitmap_hdr) {
-        cs->shape = tr_cursor_hash_lookup(cs->shapes, cs->bitmap_hash);
-        tr_pw_cursor_state_set_cursor_visible(cs, cs->has_bitmap);
-        return;
-    }
-    if (spa_bitmap_fmt == 0u || bmp_offset == 0u || bmp_w == 0u || bmp_h == 0u) {
+    if (!has_bitmap_hdr || spa_bitmap_fmt == 0u) return;
+    if (bmp_offset == 0u || bmp_w == 0u || bmp_h == 0u) {
         cs->bitmap_hash = 0;
         cs->shape = 1;
         cs->shape_known = true;
@@ -398,10 +389,16 @@ void tr_pw_cursor_state_handle_meta(tr_pw_cursor_state_t *cs,
     }
     uint32_t drm_fmt = tr_pw_spa_format_to_drm(spa_bitmap_fmt);
     if (drm_fmt != 0u && pixels != NULL) {
-        cs->bitmap_hash = tr_cursor_bitmap_hash(pixels, pixels_size, bmp_w, bmp_h, bmp_stride,
-            drm_fmt == TR_DRM_FORMAT_ARGB8888 || drm_fmt == TR_DRM_FORMAT_XRGB8888);
-        cs->shape = tr_cursor_hash_lookup(cs->shapes, cs->bitmap_hash);
+        cs->shape = tr_cursor_bitmap_match(cs->shapes, pixels, pixels_size,
+            bmp_w, bmp_h, bmp_stride,
+            drm_fmt == TR_DRM_FORMAT_ARGB8888 || drm_fmt == TR_DRM_FORMAT_XRGB8888,
+            drm_fmt == TR_DRM_FORMAT_XRGB8888 || drm_fmt == TR_DRM_FORMAT_XBGR8888,
+            &cs->bitmap_hash);
         cs->shape_known = true;
+        if (cs->shape == 1) {
+            tr_pw_cursor_state_clear_bitmap(cs);
+            return;
+        }
         (void)tr_pw_cursor_state_update_bitmap(
             cs, drm_fmt, bmp_w, bmp_h, bmp_stride, hot_x, hot_y, pixels, pixels_size);
     }

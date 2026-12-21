@@ -333,7 +333,7 @@ static void test_cursor_metadata(void) {
     tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
     data.cursor.id = 0;
     tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
-    TR_CHECK(state.shape == 1);
+    TR_CHECK(state.bitmap_hash == hash);
     tr_pw_cursor_state_destroy(&state);
 }
 #endif
