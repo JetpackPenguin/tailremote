@@ -288,7 +288,8 @@ void Input::receiveBinary(const uint8_t* data, size_t len) {
                 normCoord(static_cast<double>(xRaw) / 65535.0, bounds_.left, bounds_.right, SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN),
                 normCoord(static_cast<double>(yRaw) / 65535.0, bounds_.top, bounds_.bottom, SM_YVIRTUALSCREEN, SM_CYVIRTUALSCREEN));
         }
-        handleWheel(static_cast<double>(dxRaw), static_cast<double>(dyRaw));
+        const double scale = (flags & 0x01u) ? static_cast<double>(WHEEL_DELTA) / 100.0 : 1.0;
+        handleWheel(static_cast<double>(dxRaw) * scale, static_cast<double>(dyRaw) * scale);
         break;
     }
     case 0x05:   // keydown: type(u8=5), mods(u8), repeat(u8), codeLen(u8), utf8(code)
