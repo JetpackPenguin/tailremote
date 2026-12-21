@@ -195,7 +195,7 @@ jobs:
       - name: Install Arch build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            cmake ninja pkgconf wayland wayland-protocols libpipewire libei \
+            cmake ninja pkgconf libdrm wayland wayland-protocols libpipewire libei \
             curl openssl bzip2 tar python x264 openh264
 
       - name: Build and test Linux host
@@ -240,7 +240,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config \
-            libwayland-dev wayland-protocols libpipewire-0.3-dev \
+            libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
             libssl-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
             libxkbcommon0 python3 dpkg-dev binutils
 

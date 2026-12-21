@@ -143,14 +143,14 @@ static bool vaapi_alloc_encode_resources(tr_vaapi_ctx_t *enc) {
     surf_attrib.type          = VASurfaceAttribPixelFormat;
     surf_attrib.flags         = VA_SURFACE_ATTRIB_SETTABLE;
     surf_attrib.value.type    = VAGenericValueTypeInteger;
-    surf_attrib.value.value.i = (int32_t)VA_FOURCC_NV12;
+    surf_attrib.value.value.i = (int32_t)(enc->hdr ? VA_FOURCC_P010 : VA_FOURCC_NV12);
 
     VASurfaceID surfs[3] = { VA_INVALID_SURFACE, VA_INVALID_SURFACE, VA_INVALID_SURFACE };
-    VAStatus st = enc->libs.vaCreateSurfaces(enc->dpy, VA_RT_FORMAT_YUV420,
+    VAStatus st = enc->libs.vaCreateSurfaces(enc->dpy, enc->hdr ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420,
                                              enc->aligned_w, enc->aligned_h,
                                              surfs, 3, &surf_attrib, 1);
     if (st != VA_STATUS_SUCCESS) {
-        st = enc->libs.vaCreateSurfaces(enc->dpy, VA_RT_FORMAT_YUV420,
+        st = enc->libs.vaCreateSurfaces(enc->dpy, enc->hdr ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420,
                                         enc->aligned_w, enc->aligned_h,
                                         surfs, 3, NULL, 0);
         if (st != VA_STATUS_SUCCESS) {
@@ -174,6 +174,12 @@ static bool vaapi_alloc_encode_resources(tr_vaapi_ctx_t *enc) {
     unsigned int coded_size = enc->aligned_w * enc->aligned_h * 3U / 2U;
     if (coded_size < 1024U * 1024U) {
         coded_size = 1024U * 1024U;
+    }
+    if (enc->hdr && enc->pkt_cap < coded_size) {
+        uint8_t *buf = realloc(enc->pkt_buf, coded_size);
+        if (!buf) { vaapi_free_encode_resources(enc); return false; }
+        enc->pkt_buf = buf;
+        enc->pkt_cap = coded_size;
     }
     st = enc->libs.vaCreateBuffer(enc->dpy, enc->enc_ctx_id, VAEncCodedBufferType,
                                   coded_size, 1, NULL, &enc->coded_buf);
@@ -261,7 +267,7 @@ void tr_vaapi_destroy(void *ctx_ptr) {
 }
 
 void *tr_vaapi_create(const tr_encoder_cfg_t *cfg, tr_packet_cb on_pkt, void *userdata) {
-    if (!cfg || !on_pkt || cfg->width == 0 || cfg->height == 0) {
+    if (!cfg || !on_pkt || cfg->width == 0 || cfg->height == 0 || (cfg->hdr && cfg->codec != TR_CODEC_HEVC)) {
         return NULL;
     }
 
@@ -286,6 +292,7 @@ void *tr_vaapi_create(const tr_encoder_cfg_t *cfg, tr_packet_cb on_pkt, void *us
     }
 
     enc->codec            = cfg->codec;
+    enc->hdr              = cfg->hdr;
     enc->width            = cfg->width;
     enc->height           = cfg->height;
     enc->fps              = cfg->fps > 0 ? cfg->fps : 60U;
@@ -302,7 +309,7 @@ void *tr_vaapi_create(const tr_encoder_cfg_t *cfg, tr_packet_cb on_pkt, void *us
         return NULL;
     }
 
-    if (!tr_vaapi_open_display(&enc->libs, enc->codec, enc->h264_profile_idc,
+    if (!tr_vaapi_open_display(&enc->libs, enc->codec, enc->h264_profile_idc, enc->hdr,
                                cfg->preferred_render_idx,
                                &enc->drm_fd, &enc->dpy,
                                &enc->va_profile, &enc->va_entrypoint,
@@ -360,7 +367,7 @@ void *tr_vaapi_create(const tr_encoder_cfg_t *cfg, tr_packet_cb on_pkt, void *us
     VAConfigAttrib cfg_attribs[3];
     int nattribs = 0;
     cfg_attribs[nattribs].type  = VAConfigAttribRTFormat;
-    cfg_attribs[nattribs].value = VA_RT_FORMAT_YUV420;
+    cfg_attribs[nattribs].value = enc->hdr ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420;
     nattribs++;
 
     cfg_attribs[nattribs].type  = VAConfigAttribRateControl;
@@ -376,6 +383,10 @@ void *tr_vaapi_create(const tr_encoder_cfg_t *cfg, tr_packet_cb on_pkt, void *us
         nattribs++;
     }
     enc->packed_hdr_caps = want_packed;
+    if (enc->hdr && !(want_packed & VA_ENC_PACKED_HEADER_SEQUENCE)) {
+        tr_vaapi_destroy(enc);
+        return NULL;
+    }
 
     VAStatus st = enc->libs.vaCreateConfig(enc->dpy, enc->va_profile, enc->va_entrypoint,
                                            cfg_attribs, nattribs, &enc->enc_cfg_id);
@@ -415,6 +426,7 @@ int tr_vaapi_encode(void *ctx_ptr, const tr_frame_t *frame, bool force_idr) {
         return -1;
     }
 
+    if (enc->hdr != frame->hdr) return -1;
     pthread_mutex_lock(&enc->lock);
 
     double t0 = mono_ms();
@@ -521,6 +533,7 @@ retry_encode:
             total += (size_t)s->size;
         }
         if (total > 0) {
+            if (enc->hdr && total > enc->pkt_cap) goto done;
             if (total > enc->pkt_cap) {
                 uint8_t *nb = (uint8_t *)realloc(enc->pkt_buf, total);
                 if (!nb) {

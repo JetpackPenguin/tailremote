@@ -209,6 +209,9 @@ void tr_pw_update_cursor_meta(tr_pw_cursor_state_t *cs,
 
 uint32_t tr_pw_spa_format_to_drm(uint32_t spa_video_format) {
     switch (spa_video_format) {
+        case TR_PW_SPA_FMT_P010: return TR_DRM_FORMAT_P010;
+        case TR_PW_SPA_FMT_XBGR10: return TR_DRM_FORMAT_XBGR2101010;
+        case TR_PW_SPA_FMT_ABGR10: return TR_DRM_FORMAT_ABGR2101010;
         case TR_PW_SPA_FMT_BGRX:
             return TR_DRM_FORMAT_XRGB8888;
         case TR_PW_SPA_FMT_BGRA:
@@ -255,16 +258,21 @@ bool tr_pw_calc_frame_layout(uint32_t drm_format,
     if (drm_format != TR_DRM_FORMAT_XRGB8888 &&
         drm_format != TR_DRM_FORMAT_ARGB8888 &&
         drm_format != TR_DRM_FORMAT_XBGR8888 &&
-        drm_format != TR_DRM_FORMAT_ABGR8888) {
+        drm_format != TR_DRM_FORMAT_ABGR8888 &&
+        drm_format != TR_DRM_FORMAT_ABGR2101010 &&
+        drm_format != TR_DRM_FORMAT_XBGR2101010 &&
+        drm_format != TR_DRM_FORMAT_P010) {
         return false;
     }
 
-    uint32_t min_stride = width * 4u;
+    uint32_t min_stride = width * (drm_format == TR_DRM_FORMAT_P010 ? 2u : 4u);
+    if (drm_format == TR_DRM_FORMAT_P010 && ((width | height) & 1u)) return false;
     uint32_t stride = (chunk_stride > 0u) ? chunk_stride : min_stride;
     if (stride < min_stride) {
         return false;
     }
     size_t min_size = (size_t)stride * (size_t)height;
+    if (drm_format == TR_DRM_FORMAT_P010) min_size += min_size / 2;
     if (out_stride) *out_stride = stride;
     if (out_min_size) *out_min_size = min_size;
 
@@ -283,6 +291,7 @@ bool tr_pw_calc_frame_layout(uint32_t drm_format,
 void tr_pw_cursor_state_init(tr_pw_cursor_state_t *cs, bool show_cursor) {
     if (!cs) return;
     memset(cs, 0, sizeof(*cs));
+    tr_pw_hdr_cursor_init();
     cs->show_cursor = show_cursor;
     cs->pixels_cap = 512u * 512u * 4u;
     cs->pixels = malloc(cs->pixels_cap);
@@ -340,7 +349,8 @@ bool tr_pw_cursor_state_update_bitmap(tr_pw_cursor_state_t *cs,
         drm_format != TR_DRM_FORMAT_ABGR8888 && drm_format != TR_DRM_FORMAT_XBGR8888) {
         return false;
     }
-    uint32_t min_stride = width * 4u;
+    uint32_t min_stride = width * (drm_format == TR_DRM_FORMAT_P010 ? 2u : 4u);
+    if (drm_format == TR_DRM_FORMAT_P010 && ((width | height) & 1u)) return false;
     uint32_t use_stride = (stride >= min_stride) ? stride : min_stride;
     size_t need = (size_t)min_stride * height;
     if ((size_t)(height - 1) * use_stride + min_stride > pixels_size) {

@@ -40,6 +40,8 @@ struct tr_capture_pw {
     uint32_t height;
     uint32_t drm_format;
     uint64_t drm_modifier;
+    atomic_bool hdr_requested;
+    bool hdr;
     bool has_format;
     bool has_modifier;
 

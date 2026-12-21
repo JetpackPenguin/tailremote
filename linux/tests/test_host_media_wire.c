@@ -136,6 +136,7 @@ void tr_input_set_portal_session(tr_input_t *in, struct tr_portal_session *porta
 void tr_input_destroy(tr_input_t *in) { (void)in; }
 
 tr_capture_t *tr_capture_create(const char *display_id, int fps, tr_frame_cb cb, void *userdata) { (void)display_id; (void)fps; (void)cb; (void)userdata; return NULL; }
+void tr_capture_set_hdr(tr_capture_t *cap, bool hdr) { (void)cap; (void)hdr; }
 void tr_capture_set_show_cursor(tr_capture_t *cap, bool show_cursor) { (void)cap; (void)show_cursor; }
 void tr_capture_stop(tr_capture_t *cap) { (void)cap; }
 void tr_capture_destroy(tr_capture_t *cap) { (void)cap; }

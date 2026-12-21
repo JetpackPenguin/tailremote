@@ -297,6 +297,9 @@ static void test_virtual_restore_token_isolation(void) {
 #include <spa/buffer/buffer.h>
 #include <spa/buffer/meta.h>
 
+void test_hdr_negotiation(void);
+void test_hdr_cursor(void);
+
 static void test_cursor_metadata(void) {
     struct {
         struct spa_meta_cursor cursor;
@@ -341,6 +344,8 @@ static void test_cursor_metadata(void) {
 int main(void) {
 #ifdef TAILREMOTE_HAS_PIPEWIRE
     test_cursor_metadata();
+    test_hdr_negotiation();
+    test_hdr_cursor();
 #endif
     test_restore_token_persistence();
     test_virtual_restore_token_isolation();

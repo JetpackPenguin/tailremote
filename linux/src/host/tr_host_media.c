@@ -64,6 +64,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     if (!atomic_load(&s->connected) || atomic_load(&s->tearing_down)) return;
 
     pthread_mutex_lock(&s->media_mu);
+    if (frame->hdr && !s->hdr_requested) { pthread_mutex_unlock(&s->media_mu); return; }
     if (frame->has_cursor_shape) tr_host_media_cursor_shape(s, frame->cursor_shape);
     bool congested = false;
     bool bitrate_updated = false;
@@ -87,7 +88,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
                         &s->capture_limits, s->max_capture_width, s->max_capture_height,
                         &enc_w, &enc_h);
 
-    if (!s->enc || s->frame_width != enc_w || s->frame_height != enc_h || s->enc_fps != cur_fps) {
+    if (!s->enc || s->frame_width != enc_w || s->frame_height != enc_h || s->enc_fps != cur_fps || s->hdr != (s->hdr_requested && frame->hdr)) {
         if (s->enc) {
             tr_encoder_destroy(s->enc);
             s->enc = NULL;
@@ -95,6 +96,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
         tr_encoder_cfg_t ecfg;
         memset(&ecfg, 0, sizeof(ecfg));
         ecfg.codec = s->codec;
+        ecfg.hdr = s->hdr_requested && frame->hdr;
         ecfg.width = enc_w;
         ecfg.height = enc_h;
         ecfg.fps = (uint32_t)cur_fps;
@@ -104,6 +106,10 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
         ecfg.preferred_render_idx = s->cap ? tr_capture_get_drm_render_idx(s->cap) : 0;
 
         s->enc = tr_encoder_create(&ecfg, on_encoded_packet, s);
+        if (!s->enc && ecfg.hdr) {
+            s->hdr_requested = false;
+            if (s->cap) tr_capture_set_hdr(s->cap, false);
+        }
         if (!s->enc) {
             snprintf(s->last_error, sizeof(s->last_error), "Video encoder initialization failed");
             pthread_mutex_unlock(&s->media_mu);
@@ -112,6 +118,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
             }
             return;
         }
+        s->hdr = ecfg.hdr;
         s->frame_width = enc_w;
         s->frame_height = enc_h;
         s->enc_fps = cur_fps;
@@ -142,6 +149,10 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
             atomic_store(&s->capture_dmabuf, false);
             tr_capture_disable_dmabuf(s->cap);
         } else {
+            if (s->hdr && s->cap) {
+                s->hdr_requested = false;
+                tr_capture_set_hdr(s->cap, false);
+            }
             snprintf(s->last_error, sizeof(s->last_error), "Frame encode error");
         }
     } else {
@@ -365,7 +376,10 @@ tailrtc_t *tr_host_create_rtc(tr_session_t *s) {
 
 tr_capture_t *tr_host_create_capture(tr_session_t *s) {
     tr_capture_t *new_cap = tr_capture_create(s->display_id, s->fps, on_capture_frame, s);
-    if (new_cap) tr_capture_set_show_cursor(new_cap, s->show_cursor);
+    if (new_cap) {
+        tr_capture_set_show_cursor(new_cap, s->show_cursor);
+        tr_capture_set_hdr(new_cap, s->hdr_requested);
+    }
     return new_cap;
 }
 

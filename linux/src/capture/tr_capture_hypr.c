@@ -437,6 +437,12 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
     return cap;
 }
 
+void tr_capture_set_hdr(tr_capture_t *cap, bool hdr) {
+    if (!cap) return;
+    cap->hdr = hdr;
+    if (cap->pw_cap) tr_capture_pw_set_hdr(cap->pw_cap, hdr);
+}
+
 int tr_capture_start(tr_capture_t *cap) {
     if (!cap || cap->started) {
         return -1;
@@ -466,6 +472,7 @@ int tr_capture_start(tr_capture_t *cap) {
             atomic_store(&cap->active, false);
             return -1;
         }
+        tr_capture_pw_set_hdr(pw, cap->hdr);
         cap->portal_session = ps;
         cap->pw_cap = pw;
         cap->use_portal = true;

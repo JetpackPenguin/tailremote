@@ -26,6 +26,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINAR
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+pkg_check_modules(DRM REQUIRED libdrm)
 pkg_check_modules(WAYLAND_SERVER QUIET IMPORTED_TARGET wayland-server)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
@@ -136,6 +137,7 @@ set(TR_LINUX_SOURCES
   src/host/tr_host_http.c
   src/host/tr_tailscale_proxy_peer.c
   src/host/tr_host_status.c
+  src/host/tr_host_display.c
   src/host/tr_host_peers.c
   src/host/tr_host_media.c
   src/host/tr_host_offer.c
@@ -144,6 +146,7 @@ set(TR_LINUX_SOURCES
   src/host/tr_update.c
   src/capture/tr_capture_hypr.c
   src/capture/tr_capture_displays.c
+  src/capture/drm/tr_capture_hdr_display.c
   src/capture/tr_capture_sway.c
   src/capture/tr_capture_wayland.c
   src/capture/tr_capture_wayland_dmabuf.c
@@ -152,6 +155,8 @@ set(TR_LINUX_SOURCES
   src/capture/tr_portal_monitor.c
   src/capture/tr_portal_eis.c
   src/capture/tr_portal_dbus_input.c
+  src/capture/pipewire/tr_capture_hdr.c
+  src/capture/pipewire/tr_capture_hdr_cursor.c
   src/capture/tr_capture_pipewire.c
   src/capture/tr_capture_pipewire_shape.c
   src/capture/tr_capture_pipewire_cursor.c
@@ -201,6 +206,7 @@ set(TR_LINUX_SOURCES
 
 add_executable(tailremote ${TR_LINUX_SOURCES})
 target_include_directories(tailremote PRIVATE
+  ${DRM_INCLUDE_DIRS}
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${TR_SHARED_DIR}"
@@ -475,11 +481,15 @@ if(BUILD_TESTING)
 
   add_executable(test_portal_pipewire
     tests/test_portal_pipewire.c
+    tests/contracts/test_hdr_negotiation.c
+    tests/contracts/test_hdr_cursor.c
     src/capture/tr_portal_session.c
     src/capture/tr_portal_virtual.c
     src/capture/tr_portal_monitor.c
     src/capture/tr_portal_eis.c
     src/capture/tr_portal_dbus_input.c
+    src/capture/pipewire/tr_capture_hdr.c
+    src/capture/pipewire/tr_capture_hdr_cursor.c
     src/capture/tr_capture_pipewire.c
     src/capture/tr_capture_pipewire_shape.c
     src/capture/tr_capture_pipewire_cursor.c
@@ -601,8 +611,31 @@ if(BUILD_TESTING)
   target_link_libraries(test_host_media_wire PRIVATE pthread m)
   add_test(NAME test_host_media_wire COMMAND test_host_media_wire)
 
+  add_executable(test_display_hdr
+    tests/contracts/test_display_hdr.c
+    src/capture/drm/tr_capture_hdr_display.c src/host/tr_host_display.c src/tr_json.c)
+  target_include_directories(test_display_hdr PRIVATE include src ${DRM_INCLUDE_DIRS})
+  target_compile_options(test_display_hdr PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(test_display_hdr PRIVATE m)
+  add_test(NAME test_display_hdr COMMAND test_display_hdr)
+
+  add_executable(test_encoder_color
+    tests/hardware/encode_color.c
+    src/encoder/tr_encoder_vaapi.c src/encoder/tr_vaapi_device.c
+    src/encoder/tr_vaapi_upload.c src/encoder/tr_vaapi_bitstream.c src/encoder/tr_vaapi_buffers.c)
+  target_include_directories(test_encoder_color PRIVATE include src)
+  target_compile_options(test_encoder_color PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(test_encoder_color PRIVATE dl pthread)
+  pkg_check_modules(GBM QUIET IMPORTED_TARGET gbm)
+  if(GBM_FOUND)
+    target_compile_definitions(test_encoder_color PRIVATE TR_TEST_GBM=1)
+    target_link_libraries(test_encoder_color PRIVATE PkgConfig::GBM)
+  endif()
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME test_encoder_color COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/hardware/encoder_contract.py" $<TARGET_FILE:test_encoder_color>)
+    set_tests_properties(test_encoder_color PROPERTIES SKIP_RETURN_CODE 77)
     add_test(
       NAME test_tailhttp_contract
       COMMAND ${Python3_EXECUTABLE}

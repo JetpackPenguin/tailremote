@@ -33,6 +33,9 @@ typedef struct {
 #define TR_DRM_FORMAT_BGRX8888 TR_FOURCC('B', 'X', '2', '4')
 #define TR_DRM_FORMAT_RGBA8888 TR_FOURCC('R', 'A', '2', '4')
 #define TR_DRM_FORMAT_RGBX8888 TR_FOURCC('R', 'X', '2', '4')
+#define TR_DRM_FORMAT_ABGR2101010 TR_FOURCC('A', 'B', '3', '0')
+#define TR_DRM_FORMAT_XBGR2101010 TR_FOURCC('X', 'B', '3', '0')
+#define TR_DRM_FORMAT_P010 TR_FOURCC('P', '0', '1', '0')
 #define TR_DRM_FORMAT_NV12     TR_FOURCC('N', 'V', '1', '2')
 
 typedef struct {
@@ -48,8 +51,12 @@ typedef struct {
     uint32_t dmabuf_plane_offsets[TR_FRAME_MAX_PLANES];
     uint32_t dmabuf_plane_strides[TR_FRAME_MAX_PLANES];
     const uint8_t *shm_data;/* non-NULL if is_dmabuf == false (XRGB8888 / ARGB8888) */
+    const uint8_t *shm_chroma;
+    size_t shm_chroma_size;
+    uint32_t shm_chroma_stride;
     size_t shm_size;
     int64_t pts_us;         /* monotonic microseconds */
+    bool hdr;
     bool is_dmabuf;
     bool is_settle;         /* true for post-stop static refinement frames */
     bool y_invert;
@@ -83,6 +90,7 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
 int tr_capture_start(tr_capture_t *cap);
 void tr_capture_stop(tr_capture_t *cap);
 void tr_capture_set_show_cursor(tr_capture_t *cap, bool show);
+void tr_capture_set_hdr(tr_capture_t *cap, bool hdr);
 void tr_capture_set_fps(tr_capture_t *cap, int fps);
 void tr_capture_disable_dmabuf(tr_capture_t *cap);
 void tr_capture_request_settle(tr_capture_t *cap);

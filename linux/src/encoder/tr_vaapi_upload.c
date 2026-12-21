@@ -1,4 +1,5 @@
 #include "tr_vaapi_internal.h"
+#include "tr_hdr10.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -121,10 +122,13 @@ static void rgb32_to_nv12_bt709_scaled(const uint8_t *src, uint32_t src_stride,
     }
 }
 
-static void convert_frame_to_nv12(const tr_vaapi_ctx_t *enc, const tr_frame_t *frame,
+static bool convert_frame_to_nv12(const tr_vaapi_ctx_t *enc, const tr_frame_t *frame,
                                   uint32_t src_stride,
                                   uint8_t *dst_y, uint32_t y_pitch,
                                   uint8_t *dst_uv, uint32_t uv_pitch) {
+    if (enc->hdr) {
+        return tr_hdr10_to_p010(frame, enc->enc_w, enc->enc_h, dst_y, y_pitch, dst_uv, uv_pitch);
+    }
     if (frame->width == enc->enc_w && frame->height == enc->enc_h) {
         rgb32_to_nv12_bt709(frame->shm_data, src_stride,
                             frame->width, frame->height, frame->drm_format,
@@ -135,6 +139,7 @@ static void convert_frame_to_nv12(const tr_vaapi_ctx_t *enc, const tr_frame_t *f
                                    enc->enc_w, enc->enc_h, frame->drm_format,
                                    dst_y, y_pitch, dst_uv, uv_pitch);
     }
+    return true;
 }
 
 static int ensure_upload_image(tr_vaapi_ctx_t *enc) {
@@ -154,7 +159,7 @@ static int ensure_upload_image(tr_vaapi_ctx_t *enc) {
 
     VAImageFormat *nv12 = NULL;
     for (int i = 0; i < count; i++) {
-        if (fmts[i].fourcc == VA_FOURCC_NV12) {
+        if (fmts[i].fourcc == (enc->hdr ? VA_FOURCC_P010 : VA_FOURCC_NV12)) {
             nv12 = &fmts[i];
             break;
         }
@@ -174,6 +179,9 @@ static int ensure_upload_image(tr_vaapi_ctx_t *enc) {
 }
 
 int tr_vaapi_upload_shm_to_nv12(tr_vaapi_ctx_t *enc, const tr_frame_t *frame) {
+    if (enc->hdr && (!tr_hdr10_format(frame->drm_format) || !frame->hdr ||
+        ((frame->width | frame->height) & 1u) || frame->shm_size <
+        (size_t)frame->stride * frame->height * (frame->drm_format == TR_DRM_FORMAT_P010 && !frame->shm_chroma ? 3u : 2u) / 2u)) return -1;
     uint32_t src_stride = frame->stride ? frame->stride : frame->width * 4U;
 
     /* Fast path: try vaDeriveImage once if linear NV12 is directly mappable */
@@ -181,16 +189,16 @@ int tr_vaapi_upload_shm_to_nv12(tr_vaapi_ctx_t *enc, const tr_frame_t *frame) {
         VAImage img;
         memset(&img, 0, sizeof(img));
         if (enc->libs.vaDeriveImage(enc->dpy, enc->input_surface, &img) == VA_STATUS_SUCCESS) {
-            if (img.format.fourcc == VA_FOURCC_NV12 && img.num_planes >= 2) {
+            if (img.format.fourcc == (enc->hdr ? VA_FOURCC_P010 : VA_FOURCC_NV12) && img.num_planes >= 2) {
                 void *mapped = NULL;
                 if (enc->libs.vaMapBuffer(enc->dpy, img.buf, &mapped) == VA_STATUS_SUCCESS && mapped) {
                     uint8_t *base = (uint8_t *)mapped;
-                    convert_frame_to_nv12(enc, frame, src_stride,
+                    bool converted = convert_frame_to_nv12(enc, frame, src_stride,
                                           base + img.offsets[0], img.pitches[0],
                                           base + img.offsets[1], img.pitches[1]);
                     enc->libs.vaUnmapBuffer(enc->dpy, img.buf);
                     enc->libs.vaDestroyImage(enc->dpy, img.image_id);
-                    return 0;
+                    return converted ? 0 : -1;
                 }
             }
             enc->libs.vaDestroyImage(enc->dpy, img.image_id);
@@ -210,11 +218,12 @@ int tr_vaapi_upload_shm_to_nv12(tr_vaapi_ctx_t *enc, const tr_frame_t *frame) {
     }
 
     uint8_t *base = (uint8_t *)mapped;
-    convert_frame_to_nv12(enc, frame, src_stride,
+    bool converted = convert_frame_to_nv12(enc, frame, src_stride,
                           base + enc->upload_image.offsets[0], enc->upload_image.pitches[0],
                           base + enc->upload_image.offsets[1], enc->upload_image.pitches[1]);
     enc->libs.vaUnmapBuffer(enc->dpy, enc->upload_image.buf);
 
+    if (!converted) return -1;
     VAStatus st = enc->libs.vaPutImage(enc->dpy, enc->input_surface, enc->upload_image.image_id,
                                        0, 0, enc->enc_w, enc->enc_h,
                                        0, 0, enc->enc_w, enc->enc_h);
@@ -231,6 +240,9 @@ static uint32_t drm_format_to_va_fourcc(uint32_t drm_format) {
         case TR_DRM_FORMAT_XRGB8888: return VA_FOURCC_BGRX;
         case TR_DRM_FORMAT_ABGR8888: return VA_FOURCC_RGBA;
         case TR_DRM_FORMAT_XBGR8888: return VA_FOURCC_RGBX;
+        case TR_DRM_FORMAT_P010: return VA_FOURCC_P010;
+        case TR_DRM_FORMAT_ABGR2101010:
+        case TR_DRM_FORMAT_XBGR2101010: return VA_FOURCC_A2B10G10R10;
         case TR_DRM_FORMAT_NV12:     return VA_FOURCC_NV12;
         default:                     return VA_FOURCC_BGRX;
     }
@@ -428,7 +440,9 @@ int tr_vaapi_import_dmabuf_via_vpp(tr_vaapi_ctx_t *enc, const tr_frame_t *frame)
 
     uint32_t stride = frame->stride ? frame->stride : frame->width * 4U;
     uint32_t va_fourcc = drm_format_to_va_fourcc(frame->drm_format);
-    unsigned int rt_fmt = (va_fourcc == VA_FOURCC_NV12) ? VA_RT_FORMAT_YUV420 : VA_RT_FORMAT_RGB32;
+    unsigned int rt_fmt = va_fourcc == VA_FOURCC_P010 ? VA_RT_FORMAT_YUV420_10 :
+        va_fourcc == VA_FOURCC_A2B10G10R10 ? VA_RT_FORMAT_RGB32_10 :
+        va_fourcc == VA_FOURCC_NV12 ? VA_RT_FORMAT_YUV420 : VA_RT_FORMAT_RGB32;
 
     VASurfaceID src_surf = VA_INVALID_SURFACE;
     int cache_slot = dmabuf_cache_acquire(enc, frame, stride, va_fourcc, rt_fmt, &src_surf);
@@ -471,6 +485,17 @@ int tr_vaapi_import_dmabuf_via_vpp(tr_vaapi_ctx_t *enc, const tr_frame_t *frame)
     pp.output_color_properties.transfer_characteristics = 13; /* sRGB */
     pp.output_color_properties.matrix_coefficients      = 1; /* BT.709 */
 
+    if (enc->hdr) {
+        pp.surface_color_standard = VAProcColorStandardExplicit;
+        pp.output_color_standard = VAProcColorStandardExplicit;
+        pp.input_color_properties.colour_primaries = 9;
+        pp.input_color_properties.transfer_characteristics = 16;
+        pp.input_color_properties.matrix_coefficients = va_fourcc == VA_FOURCC_P010 ? 9 : 0;
+        pp.input_color_properties.color_range = va_fourcc == VA_FOURCC_P010 ? VA_SOURCE_RANGE_REDUCED : VA_SOURCE_RANGE_FULL;
+        pp.output_color_properties.colour_primaries = 9;
+        pp.output_color_properties.transfer_characteristics = 16;
+        pp.output_color_properties.matrix_coefficients = 9;
+    }
     VABufferID pp_buf = VA_INVALID_ID;
     int rc = -1;
 

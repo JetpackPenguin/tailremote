@@ -1,4 +1,5 @@
 #include "tr_host_internal.h"
+#include "capture/drm/tr_capture_hdr_display.h"
 #include "capture/tr_portal_session.h"
 
 #include <stdio.h>
@@ -153,6 +154,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         uint32_t max_bitrate_bps = 0;
         int capture_fps = 0;
         double total_encode_sec = 0.0;
+        bool hdr = false;
 
         pthread_mutex_lock(&s->media_mu);
         memcpy(backend, s->backend, sizeof(backend));
@@ -163,6 +165,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         max_bitrate_bps = s->max_bitrate_bps;
         capture_fps = s->fps;
         total_encode_sec = s->total_encode_sec;
+        hdr = s->hdr;
         memcpy(last_error, s->last_error, sizeof(last_error));
         last_error[sizeof(last_error) - 1] = '\0';
         pthread_mutex_unlock(&s->media_mu);
@@ -180,6 +183,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         tr_jb_kv_uint(&jb, "maxBitrate", max_bitrate_bps);
         tr_jb_kv_int(&jb, "captureFps", capture_fps);
         tr_jb_kv_double(&jb, "totalEncodeTime", total_encode_sec);
+        tr_jb_kv_bool(&jb, "hdr", hdr);
         tr_jb_kv_str(&jb, "error", last_error);
         if (npath[0]) tr_jb_kv_str(&jb, "networkPath", npath);
         tr_jb_obj_end(&jb);
@@ -415,7 +419,9 @@ static void send_virtual_display_response(tailhttp_conn_t *conn, const char *out
         if (strcmp(displays[i].id, out_name) == 0 || strcmp(displays[i].name, out_name) == 0) {
             tr_jb_t jb;
             tr_jb_init(&jb, 256);
-            tr_host_write_display_json(&jb, &displays[i]);
+            tr_host_write_display_json(&jb, &displays[i],
+                tr_capture_display_hdr(&displays[i]) && tr_encoder_supports_hdr10(),
+                tr_capture_detect_backend());
             size_t jlen = 0;
             char *json = tr_jb_take(&jb, &jlen);
             tailhttp_send_json(conn, 200, json, jlen, NULL);
@@ -434,7 +440,7 @@ static void send_virtual_display_response(tailhttp_conn_t *conn, const char *out
     synth.headless = true;
     tr_jb_t jb;
     tr_jb_init(&jb, 256);
-    tr_host_write_display_json(&jb, &synth);
+    tr_host_write_display_json(&jb, &synth, false, TR_CAPTURE_BACKEND_NONE);
     size_t jlen = 0;
     char *json = tr_jb_take(&jb, &jlen);
     tailhttp_send_json(conn, 200, json, jlen, NULL);

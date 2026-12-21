@@ -6,6 +6,7 @@
 #include "tr_update.h"
 #include "tr_audio.h"
 #include "tr_capture.h"
+#include "capture/tr_portal_session.h"
 #include "tr_encoder.h"
 #include "tailhttp/tailhttp.h"
 #include "tr_input.h"
@@ -54,6 +55,8 @@ typedef struct tr_session {
     uint8_t cursor_shape;
     bool audio_enabled;
     tr_codec_t codec;
+    bool hdr_requested;
+    bool hdr;
     tr_capture_limits_t capture_limits;
     uint32_t max_capture_width;
     uint32_t max_capture_height;
@@ -166,7 +169,7 @@ void tr_host_sync_direct_mdns(tr_host_t *host);
 int tr_host_start_http(tr_host_t *host);
 
 /* tr_host_status.c */
-void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d);
+void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend);
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn);

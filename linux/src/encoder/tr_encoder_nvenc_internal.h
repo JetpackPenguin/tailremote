@@ -42,6 +42,7 @@ typedef struct tr_nvenc_ctx {
     void           *nv_enc;
 
     tr_codec_t      codec;
+    bool            hdr;
     uint32_t        width;
     uint32_t        height;
     uint32_t        fps;
