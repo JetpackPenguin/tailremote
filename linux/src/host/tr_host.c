@@ -387,10 +387,13 @@ static void cleanup_idle_virtual_display(tr_host_t *host) {
 }
 
 static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
-    tr_update_info_t info;
-    if (!tr_update_fetch(TAILREMOTE_VERSION, &host->update_stop, &info)) {
+    pthread_mutex_lock(&host->mu);
+    tr_update_info_t info = host->update;
+    uint64_t checked = host->update_checked_ms;
+    host->update_checked_ms = now;
+    pthread_mutex_unlock(&host->mu);
+    if (!tr_update_refresh_if_stale(TAILREMOTE_VERSION, &host->update_stop, &info, &checked, now, 0))
         return now + 30ULL * 60ULL * 1000ULL;
-    }
 
     char notify_ver[64] = {0};
     pthread_mutex_lock(&host->mu);
@@ -458,10 +461,28 @@ static void *reaper_thread_main(void *arg) {
             ts_needs_recovery = refresh_tailscale_state(host, periodic_check);
             tr_host_sync_direct_mdns(host);
         }
-        if (now >= next_update_check_ms) {
+        pthread_mutex_lock(&host->mu);
+        bool refresh_update = host->update_refresh_requested;
+        bool install_update = host->update_install_requested;
+        host->update_refresh_requested = false;
+        host->update_install_requested = false;
+        bool stale_install = !host->update_checked_ms || now - host->update_checked_ms >= 60000ULL;
+        pthread_mutex_unlock(&host->mu);
+        if (now >= next_update_check_ms || refresh_update || (install_update && stale_install)) {
             next_update_check_ms = run_update_check(host, tr_host_now_ms());
         }
 
+        if (install_update) {
+            pthread_mutex_lock(&host->mu);
+            tr_update_info_t upd = host->update;
+            pthread_mutex_unlock(&host->mu);
+            bool launched = upd.available && tr_update_launch_terminal(upd.latest, upd.pkg_url, upd.sha256);
+            pthread_mutex_lock(&host->mu);
+            host->update_launching = false;
+            snprintf(host->update_error, sizeof(host->update_error), "%s", launched ? "" : "Could not open a terminal on the host.");
+            if (launched) host->update_launch_ms = tr_host_now_ms();
+            pthread_mutex_unlock(&host->mu);
+        }
         pthread_mutex_lock(&host->reaper_mu);
     }
     pthread_mutex_unlock(&host->reaper_mu);

@@ -115,6 +115,10 @@ struct tr_host {
     tr_omarchy_theme_t omarchy;
     tr_sleep_inhibit_t sleep_inhibit;
     tr_update_info_t update;
+    uint64_t update_checked_ms;
+    bool update_refresh_requested;
+    bool update_install_requested;
+    char update_error[128];
     bool update_launching;
     uint64_t update_launch_ms;
     char notified_update_version[64];

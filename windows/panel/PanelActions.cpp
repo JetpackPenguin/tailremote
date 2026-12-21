@@ -564,7 +564,7 @@ void activate(int id) {
                                 model.updateState == "verifying" || model.updateState == "installing";
         if (isInFlight) return;
         if (model.updateState == "available") {
-            promptAvailableUpdate();
+            startUpdateCheck(true);
         } else if (model.updateState == "error") {
             startUpdateInstall();
         } else {

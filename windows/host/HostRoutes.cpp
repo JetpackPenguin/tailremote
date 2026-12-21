@@ -390,7 +390,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         return doc;
     };
-    srv.Get("/api/status", [buildStatusDoc](const Req& r, Res& res){
+    srv.Get("/api/status", [&, buildStatusDoc](const Req& r, Res& res){
+        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         auto doc = buildStatusDoc(r);
         reply(res, doc);
     });

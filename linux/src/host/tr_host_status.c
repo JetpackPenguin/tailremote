@@ -33,19 +33,20 @@ void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d) {
     tr_jb_obj_end(jb);
 }
 
-static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd) {
+static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const char *error, bool launching) {
     tr_jb_obj_begin(jb);
     tr_jb_kv_str(jb, "current", TAILREMOTE_VERSION);
+    tr_jb_kv_str(jb, "state", error && error[0] ? "error" :
+                   upd && upd->available && upd->latest[0] ? "available" : "idle");
+    tr_jb_kv_bool(jb, "launching", launching);
+    if (error && error[0]) tr_jb_kv_str(jb, "error", error);
     if (upd && upd->available && upd->latest[0]) {
         tr_jb_kv_str(jb, "available", upd->latest);
         tr_jb_kv_str(jb, "latest", upd->latest);
-        tr_jb_kv_str(jb, "state", "available");
         if (upd->notes[0]) tr_jb_kv_str(jb, "notes", upd->notes);
         if (upd->release_url[0]) tr_jb_kv_str(jb, "releaseUrl", upd->release_url);
         if (upd->pkg_url[0]) tr_jb_kv_str(jb, "pkgUrl", upd->pkg_url);
         if (upd->sha256[0]) tr_jb_kv_str(jb, "sha256", upd->sha256);
-    } else {
-        tr_jb_kv_str(jb, "state", "idle");
     }
     tr_jb_obj_end(jb);
 }
@@ -146,7 +147,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
 
     tr_jb_key(&jb, "update");
-    write_update_json(&jb, &host->update);
+    write_update_json(&jb, &host->update, host->update_error, host->update_launching);
 
     if (local && !host->cfg.direct_mode) {
         bool dn_enabled = (host->direct_http != NULL);
@@ -273,8 +274,22 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     return tr_jb_take(&jb, out_len);
 }
 
+static void request_update_refresh(tr_host_t *host) {
+    pthread_mutex_lock(&host->mu);
+    uint64_t now = tr_host_now_ms();
+    bool stale = !host->update_checked_ms || now - host->update_checked_ms >= 300000ULL;
+    if (stale) host->update_refresh_requested = true;
+    pthread_mutex_unlock(&host->mu);
+    if (stale) {
+        pthread_mutex_lock(&host->reaper_mu);
+        pthread_cond_signal(&host->reaper_cv);
+        pthread_mutex_unlock(&host->reaper_mu);
+    }
+}
+
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req) {
+    request_update_refresh(host);
     tr_host_reap_stale_sessions(host);
     size_t jlen = 0;
     char *json = build_status_json(host, req, is_direct_req, &jlen);
@@ -287,6 +302,7 @@ void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
 void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
     tr_update_info_t upd;
     bool already_launched = false;
+    bool launching = false;
 
     pthread_mutex_lock(&host->mu);
     uint64_t now = tr_host_now_ms();
@@ -299,8 +315,11 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
             already_launched = true;
         } else {
             host->update_launching = true;
+            host->update_install_requested = true;
+            host->update_error[0] = '\0';
         }
     }
+    launching = host->update_launching;
     pthread_mutex_unlock(&host->mu);
 
     if (!upd.available || !upd.latest[0]) {
@@ -309,28 +328,19 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
     }
 
     if (!already_launched) {
-        bool ok = tr_update_launch_terminal(upd.latest,
-                                            upd.pkg_url[0] ? upd.pkg_url : NULL,
-                                            upd.sha256[0] ? upd.sha256 : NULL);
-        pthread_mutex_lock(&host->mu);
-        host->update_launching = false;
-        if (ok) {
-            host->update_launch_ms = tr_host_now_ms();
-        }
-        pthread_mutex_unlock(&host->mu);
-        if (!ok) {
-            tailhttp_send_error(conn, 500, "Could not open a terminal on the host.", NULL, false);
-            return;
-        }
+        pthread_mutex_lock(&host->reaper_mu);
+        pthread_cond_signal(&host->reaper_cv);
+        pthread_mutex_unlock(&host->reaper_mu);
     }
 
     tr_jb_t jb;
     tr_jb_init(&jb, 512);
     tr_jb_obj_begin(&jb);
     tr_jb_kv_bool(&jb, "ok", true);
-    tr_jb_kv_bool(&jb, "launched", !already_launched);
+    tr_jb_kv_bool(&jb, "queued", !already_launched);
+    tr_jb_kv_bool(&jb, "launched", false);
     tr_jb_key(&jb, "update");
-    write_update_json(&jb, &upd);
+    write_update_json(&jb, &upd, NULL, launching);
     tr_jb_obj_end(&jb);
     size_t jlen = 0;
     char *json = tr_jb_take(&jb, &jlen);
@@ -344,6 +354,7 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
 
 void tr_host_handle_index_html(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
                                bool is_direct_req, bool inline_status, const char *extra_headers) {
+    request_update_refresh(host);
     static const char kFrameHeaders[] =
         "X-Frame-Options: DENY\r\n"
         "Content-Security-Policy: frame-ancestors 'none'\r\n";

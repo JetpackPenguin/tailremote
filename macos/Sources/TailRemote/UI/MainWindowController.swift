@@ -116,6 +116,7 @@ final class MainWindowController: NSObject {
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         if UITestHarness.isEnabled(CommandLine.arguments) { return }
         #endif
+        model.updater.checkIfStale()
         model.refreshLocal()
         if suppressNextBecomeKeyRefresh {
             suppressNextBecomeKeyRefresh = false

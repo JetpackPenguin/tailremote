@@ -504,3 +504,14 @@ bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
     free(body);
     return ok;
 }
+
+bool tr_update_refresh_if_stale(const char *current_version, const atomic_bool *stop_flag,
+                                 tr_update_info_t *cached, uint64_t *last_checked_ms,
+                                 uint64_t now_ms, uint64_t min_interval_ms) {
+    if (*last_checked_ms && now_ms - *last_checked_ms < min_interval_ms) return true;
+    *last_checked_ms = now_ms;
+    tr_update_info_t latest;
+    if (!tr_update_fetch(current_version, stop_flag, &latest)) return false;
+    *cached = latest;
+    return true;
+}

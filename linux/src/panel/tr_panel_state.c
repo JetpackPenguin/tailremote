@@ -1,4 +1,5 @@
 #include "tr_panel_state.h"
+#include "host/tr_update.h"
 #include "tr_capture.h"
 #include "tr_json.h"
 #include "tr_proc.h"
@@ -423,7 +424,7 @@ static bool fetch_local_status_port(uint16_t port, tr_panel_state_t *st) {
     if (ver && ver[0]) snprintf(st->version, sizeof(st->version), "%s", ver);
     const char *ustate = tr_jv_str(tr_jv_get(upd, "state"), NULL);
     const char *ulatest = tr_jv_str(tr_jv_get(upd, "latest"), NULL);
-    if (ustate && strcmp(ustate, "available") == 0 && ulatest && ulatest[0]) {
+    if (ustate && (strcmp(ustate, "available") == 0 || strcmp(ustate, "error") == 0) && ulatest && ulatest[0]) {
         st->update_available = true;
         snprintf(st->update_latest, sizeof(st->update_latest), "%s", ulatest);
         const char *unotes = tr_jv_str(tr_jv_get(upd, "notes"), NULL);
@@ -612,13 +613,16 @@ void tr_panel_merge_live_state(tr_panel_state_t *dst, const tr_panel_state_t *sr
         dst->incoming_ip_count = src->incoming_ip_count;
         memcpy(dst->incoming_ips, src->incoming_ips, sizeof(dst->incoming_ips));
 
-        dst->update_available = src->update_available;
-        if (!src->update_available) dst->update_sheet_open = false;
-        snprintf(dst->update_latest, sizeof(dst->update_latest), "%s", src->update_latest);
-        snprintf(dst->update_notes, sizeof(dst->update_notes), "%s", src->update_notes);
-        snprintf(dst->update_release_url, sizeof(dst->update_release_url), "%s", src->update_release_url);
-        snprintf(dst->update_pkg_url, sizeof(dst->update_pkg_url), "%s", src->update_pkg_url);
-        snprintf(dst->update_sha256, sizeof(dst->update_sha256), "%s", src->update_sha256);
+        if (!dst->update_available || !src->update_available ||
+            !tr_update_semver_is_newer(dst->update_latest, src->update_latest)) {
+            dst->update_available = src->update_available;
+            if (!src->update_available) dst->update_sheet_open = false;
+            snprintf(dst->update_latest, sizeof(dst->update_latest), "%s", src->update_latest);
+            snprintf(dst->update_notes, sizeof(dst->update_notes), "%s", src->update_notes);
+            snprintf(dst->update_release_url, sizeof(dst->update_release_url), "%s", src->update_release_url);
+            snprintf(dst->update_pkg_url, sizeof(dst->update_pkg_url), "%s", src->update_pkg_url);
+            snprintf(dst->update_sha256, sizeof(dst->update_sha256), "%s", src->update_sha256);
+        }
     }
 
     dst->direct_addr_count = src->direct_addr_count;

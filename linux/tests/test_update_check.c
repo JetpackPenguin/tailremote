@@ -339,6 +339,7 @@ static void write_exec_script(const char *path, const char *body) {
 typedef struct {
     int srv_fd;
     atomic_bool allow_manifest;
+    atomic_int release;
     atomic_bool stop;
 } manifest_srv_ctx_t;
 
@@ -358,11 +359,19 @@ static void *manifest_server_thread(void *arg) {
         (void)recv(cfd, req_buf, sizeof(req_buf), 0);
         while (!atomic_load(&ctx->allow_manifest) && !atomic_load(&ctx->stop)) nap_ms(20);
         if (!atomic_load(&ctx->stop)) {
+            char advancing_body[256];
+            const char *body = kBody;
+            int release = atomic_load(&ctx->release);
+            if (release) {
+                snprintf(advancing_body, sizeof(advancing_body), "{\"version\":\"%s\"}",
+                         release == 231 ? "2.3.1" : "2.4.0");
+                body = advancing_body;
+            }
             char resp[2048];
             int rn = snprintf(resp, sizeof(resp),
                               "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                               "Content-Length: %zu\r\nConnection: close\r\n\r\n%s",
-                              sizeof(kBody) - 1, kBody);
+                              strlen(body), body);
             if (rn > 0) (void)send(cfd, resp, (size_t)rn, 0);
         }
         close(cfd);
@@ -382,6 +391,42 @@ static uint16_t bind_ephemeral_port(int *out_fd) {
     if (out_fd) *out_fd = fd;
     else close(fd);
     return port;
+}
+
+static void test_advancing_manifest_refresh(void) {
+    manifest_srv_ctx_t ctx = {0};
+    uint16_t port = bind_ephemeral_port(&ctx.srv_fd);
+    atomic_store(&ctx.allow_manifest, true);
+    atomic_store(&ctx.release, 231);
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, manifest_server_thread, &ctx) == 0);
+    char url[128];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%u/latest.json", port);
+    CHECK(setenv("TAILREMOTE_UPDATE_URL", url, 1) == 0);
+    tr_update_info_t cached = {0};
+    uint64_t checked = 0;
+    CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 1000, 300000));
+    CHECK(cached.available && strcmp(cached.latest, "2.3.1") == 0);
+    atomic_store(&ctx.release, 240);
+    CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 2000, 300000));
+    CHECK(strcmp(cached.latest, "2.3.1") == 0);
+    CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 301000, 300000));
+    CHECK(strcmp(cached.latest, "2.4.0") == 0);
+    atomic_store(&ctx.release, 231);
+    CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 302000, 0));
+    CHECK(strcmp(cached.latest, "2.3.1") == 0);
+    atomic_store(&ctx.release, 240);
+    CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 363000, 60000));
+    CHECK(strcmp(cached.latest, "2.4.0") == 0);
+    char command[1024];
+    CHECK(tr_update_format_command(cached.latest, cached.pkg_url, cached.sha256, command, sizeof(command)));
+    CHECK(strstr(command, "2.4.0") && !strstr(command, "2.3.1"));
+    atomic_store(&ctx.stop, true);
+    CHECK(pthread_join(thread, NULL) == 0);
+    close(ctx.srv_fd);
+    CHECK(!tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 424000, 60000));
+    CHECK(cached.available && strcmp(cached.latest, "2.4.0") == 0);
+    unsetenv("TAILREMOTE_UPDATE_URL");
 }
 
 static int http_req(uint16_t port, const char *method, const char *path,
@@ -593,27 +638,43 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", "TEST12", NULL,
                    resp, sizeof(resp), &body) == 403);
 
-    /* Terminal launch failure returns 500 with plain-English error */
+    /* Terminal work is queued without blocking the HTTP handler. */
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
-                   resp, sizeof(resp), &body) == 500);
+                   resp, sizeof(resp), &body) == 200);
     root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
-    CHECK(tr_jv_str(tr_jv_get(root, "error"), "")[0] != '\0');
+    upd = tr_jv_get(root, "update");
+    CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "available") == 0);
+    CHECK(tr_jv_bool(tr_jv_get(upd, "launching"), false));
     tr_json_free(root);
+    bool failed_launch = false;
+    for (int i = 0; i < 100; ++i) {
+        CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
+                       resp, sizeof(resp), &body) == 200);
+        root = tr_json_parse(body, strlen(body));
+        upd = tr_jv_get(root, "update");
+        failed_launch = strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "error") == 0;
+        if (failed_launch) CHECK(tr_jv_str(tr_jv_get(upd, "error"), "")[0]);
+        tr_json_free(root);
+        if (failed_launch) break;
+        nap_ms(20);
+    }
+    CHECK(failed_launch);
 
-    /* Terminal launch success returns 200 with non-blocking state "available" */
+    /* Terminal launch success returns 200 with state "available" */
     CHECK(unlink(fail_path) == 0);
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
     CHECK(tr_jv_bool(tr_jv_get(root, "ok"), false) == true);
-    CHECK(tr_jv_bool(tr_jv_get(root, "launched"), false) == true);
+    CHECK(tr_jv_bool(tr_jv_get(root, "queued"), false) == true);
     upd = tr_jv_get(root, "update");
     CHECK(upd != NULL);
     CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "available"), ""), "9.9.9") == 0);
     CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "latest"), ""), "9.9.9") == 0);
     CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "available") == 0);
+    CHECK(tr_jv_bool(tr_jv_get(upd, "launching"), false));
     tr_json_free(root);
 
     struct stat mst;
@@ -627,6 +688,19 @@ static void test_http_update_contract(const char *host_bin) {
     }
     CHECK(launched);
     off_t first_size = mst.st_size;
+    bool ready = false;
+    for (int i = 0; i < 100; ++i) {
+        CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
+                       resp, sizeof(resp), &body) == 200);
+        root = tr_json_parse(body, strlen(body));
+        upd = tr_jv_get(root, "update");
+        CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "available") == 0);
+        ready = !tr_jv_bool(tr_jv_get(upd, "launching"), true);
+        tr_json_free(root);
+        if (ready) break;
+        nap_ms(10);
+    }
+    CHECK(ready);
 
     /* Repeated POST within cooldown returns 200 with launched:false and does not re-spawn */
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
@@ -702,6 +776,7 @@ int main(int argc, char **argv) {
     test_command_formatting();
     test_terminal_launch_fallthrough();
     test_fetch_cancellation();
+    test_advancing_manifest_refresh();
     if (argc > 1 && argv[1][0]) {
         test_http_update_contract(argv[1]);
     }

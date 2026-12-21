@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tr_panel_view.h"
+#include "host/tr_update.h"
 
 #include <limits.h>
 #include <pthread.h>
@@ -133,6 +134,9 @@ typedef struct {
     bool update_thread_active;
     bool update_done;
     char update_toast[96];
+    bool update_show_sheet;
+    uint64_t update_checked_ms;
+    tr_update_info_t update_result;
 
     /* Async Launch-at-Login toggle worker */
     pthread_t autostart_thread;

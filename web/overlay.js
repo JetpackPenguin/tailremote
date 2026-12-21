@@ -186,6 +186,9 @@ export function initOverlay({
   load,
 } = {}) {
   let hostUpdating = false;
+  let terminalUpdate = false;
+  let initialVersion;
+  let expectedVersion;
   let completedUpdateVersion = sessionStorage.getItem('tailremote-updated-version');
   sessionStorage.removeItem('tailremote-updated-version');
   let updatePollTimer;
@@ -253,7 +256,22 @@ export function initOverlay({
   const receiveHostUpdate = (update) => {
     const panels = getPanels();
     panels.refreshUpdate(update);
-    if (hostUpdating && ['error', 'available', 'idle'].includes(update?.state)) {
+    if (hostUpdating || terminalUpdate) {
+      if (update?.available && (!expectedVersion || update.available.localeCompare(expectedVersion, undefined, { numeric: true }) > 0)) {
+        expectedVersion = update.available;
+        sessionStorage.setItem('tailremote-updated-version', expectedVersion);
+      }
+      const runningVersion = update?.current;
+      if (runningVersion && ((initialVersion && runningVersion !== initialVersion) ||
+          (expectedVersion && runningVersion.localeCompare(expectedVersion, undefined, { numeric: true }) >= 0))) {
+        sessionStorage.setItem('tailremote-updated-version', runningVersion);
+        location.reload();
+        return true;
+      }
+    }
+    if ((hostUpdating && ['error', 'available', 'idle'].includes(update?.state)) ||
+        (terminalUpdate && ['error', 'idle'].includes(update?.state))) {
+      terminalUpdate = false;
       hostUpdating = false;
       ++updatePollGeneration;
       clearTimeout(updatePollTimer);
@@ -271,18 +289,23 @@ export function initOverlay({
       if (update.state === 'error') getTransfer().showToast(update.error ? localizeError(update.error) : t('update.failed'), 5000);
       return;
     }
-    if (update?.state !== 'installing' || hostUpdating) return;
+    const installing = update?.state === 'installing';
+    if (hostUpdating || (!installing && (!update?.launching || terminalUpdate))) return;
+    terminalUpdate = !installing;
     panels.closePanel();
     sessionStorage.setItem('tailremote-updated-version', update.available || '');
-    showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
-    hostUpdating = true;
-    $('connectionSub').textContent = t('update.reconnectingSub');
-    $('connectionSub').hidden = false;
-    const expectedVersion = update.available;
+    if (installing) {
+      showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
+      hostUpdating = true;
+      $('connectionSub').textContent = t('update.reconnectingSub');
+      $('connectionSub').hidden = false;
+    }
+    initialVersion = update.current;
+    expectedVersion = update.available;
     const pollGeneration = ++updatePollGeneration;
-    const deadline = Date.now() + 45000;
+    const deadline = terminalUpdate ? Infinity : Date.now() + 45000;
     const poll = async () => {
-      if (!hostUpdating || pollGeneration !== updatePollGeneration) return;
+      if ((!hostUpdating && !terminalUpdate) || pollGeneration !== updatePollGeneration) return;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
         hostUpdating = false;
@@ -294,19 +317,15 @@ export function initOverlay({
       }
       try {
         const response = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(Math.min(remaining, 2000)) });
-        if (!hostUpdating || pollGeneration !== updatePollGeneration) return;
+        if ((!hostUpdating && !terminalUpdate) || pollGeneration !== updatePollGeneration) return;
         if (response.ok) {
           const status = await response.json();
-          if (!hostUpdating || pollGeneration !== updatePollGeneration) return;
-          if (expectedVersion && status.update?.current === expectedVersion) {
-            location.reload();
-            return;
-          }
-          receiveHostUpdate(status.update);
+          if ((!hostUpdating && !terminalUpdate) || pollGeneration !== updatePollGeneration) return;
+          if (receiveHostUpdate(status.update)) return;
         }
       } catch {}
-      if (hostUpdating && pollGeneration === updatePollGeneration) {
-        updatePollTimer = setTimeout(poll, Math.min(350, Math.max(0, deadline - Date.now())));
+      if ((hostUpdating || terminalUpdate) && pollGeneration === updatePollGeneration) {
+        updatePollTimer = setTimeout(poll, Math.min(terminalUpdate ? 2000 : 350, Math.max(0, deadline - Date.now())));
       }
     };
     updatePollTimer = setTimeout(poll, 400);

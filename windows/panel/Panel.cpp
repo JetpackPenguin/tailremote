@@ -285,6 +285,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_SETFOCUS:
+        startUpdateCheck(false);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
     case WM_KILLFOCUS:
         InvalidateRect(w, nullptr, FALSE);
         return 0;

@@ -26,14 +26,23 @@ final class AppUpdater {
     }
     var onStateChanged: (([String: Any]) -> Void)?
     private(set) var lastAvailableRelease: UpdateRelease?
+    let manifestEndpoint: URL
+    let now: () -> Date
+    private var manifestCheckInFlight = false
+    private var pendingManualAlert = false
+    private var checkWaiters: [@MainActor (String?) -> Void] = []
     let makeSessionConfiguration: () -> URLSessionConfiguration
     private let executableURLProvider: @Sendable () -> URL?
     private let cachedInitialVersion: String?
 
     init(
+        manifestURL: URL = AppUpdater.manifestURL,
+        now: @escaping () -> Date = Date.init,
         makeSessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral },
         executableURLProvider: @escaping @Sendable () -> URL? = { InstalledAppBundle.currentProcessExecutableURL() }
     ) {
+        self.manifestEndpoint = manifestURL
+        self.now = now
         self.makeSessionConfiguration = makeSessionConfiguration
         self.executableURLProvider = executableURLProvider
         self.cachedInitialVersion = InstalledAppBundle.resolve(executableURL: executableURLProvider())?.version
@@ -64,10 +73,10 @@ final class AppUpdater {
     func installAvailableForRemote() -> Bool {
         switch state {
         case .downloading, .verifying, .installing: return true
-        case .available(let release): install(release: release)
-        case .error:
+        case .available: prepareAvailableUpdate(install: true)
+        case .checking, .error:
             guard lastAvailableRelease != nil else { return false }
-            retryInstall()
+            prepareAvailableUpdate(install: true)
         default: return false
         }
         return true
@@ -111,8 +120,8 @@ final class AppUpdater {
         periodicTimer = timer
     }
 
-    func checkIfStale(minInterval: TimeInterval = 30 * 60) {
-        guard Date().timeIntervalSince(lastCheckedAt) >= minInterval else { return }
+    func checkIfStale(minInterval: TimeInterval = 5 * 60) {
+        guard now().timeIntervalSince(lastCheckedAt) >= minInterval else { return }
         checkForUpdates(manual: false)
     }
 
@@ -121,6 +130,11 @@ final class AppUpdater {
         showAlerts: Bool = true,
         completion: (@MainActor (String?) -> Void)? = nil
     ) {
+        if manifestCheckInFlight {
+            pendingManualAlert = pendingManualAlert || (manual && showAlerts)
+            if let completion { checkWaiters.append(completion) }
+            return
+        }
         switch state {
         case .checking, .downloading, .verifying, .installing:
             completion?(nil)
@@ -146,7 +160,8 @@ final class AppUpdater {
             completion?(nil)
             return
         }
-        lastCheckedAt = Date()
+        manifestCheckInFlight = true
+        lastCheckedAt = now()
         if manual {
             state = .checking
         }
@@ -155,6 +170,16 @@ final class AppUpdater {
             guard let self else {
                 completion?(nil)
                 return
+            }
+            let manual = manual || self.pendingManualAlert
+            let showAlerts = showAlerts || self.pendingManualAlert
+            self.pendingManualAlert = false
+            var checkError: String?
+            defer {
+                self.manifestCheckInFlight = false
+                let waiters = self.checkWaiters
+                self.checkWaiters.removeAll()
+                for waiter in waiters { waiter(checkError) }
             }
             switch result {
             case .success(let manifest):
@@ -193,9 +218,10 @@ final class AppUpdater {
                 if manual && showAlerts { self.presentAvailableUpdate(release) }
                 completion?(nil)
             case .failure(let error):
+                checkError = error.localizedDescription
                 if manual {
                     if case .checking = self.state {
-                        self.state = .idle
+                        self.state = self.lastAvailableRelease.map(State.available) ?? .idle
                     }
                     if showAlerts {
                         self.showErrorAlert(
@@ -210,6 +236,27 @@ final class AppUpdater {
                 }
                 completion?(error.localizedDescription)
             }
+        }
+    }
+
+    func prepareAvailableUpdate(install: Bool = false, minInterval: TimeInterval = 60) {
+        switch state {
+        case .downloading, .verifying, .installing: return
+        default: break
+        }
+        let proceed: @MainActor (String?) -> Void = { [weak self] _ in
+            guard let self, let release = self.availableRelease ?? self.lastAvailableRelease else { return }
+            switch self.state {
+            case .downloading, .verifying, .installing: return
+            default: break
+            }
+            if install { self.install(release: release) }
+            else { self.showAvailableUpdate(release) }
+        }
+        if manifestCheckInFlight || now().timeIntervalSince(lastCheckedAt) >= minInterval {
+            checkForUpdates(manual: true, showAlerts: false, completion: proceed)
+        } else {
+            proceed(nil)
         }
     }
 
@@ -233,37 +280,11 @@ final class AppUpdater {
     }
 
     func retryInstall() {
-        switch state {
-        case .checking, .downloading, .verifying, .installing:
-            return
-        default:
-            break
-        }
-        let opID = cancelActiveOperation()
-        guard let installed = resolveInstalledApp() else {
+        guard resolveInstalledApp() != nil else {
             state = .error("Automatic updates are only available when running from TailRemote.app.")
             return
         }
-        lastCheckedAt = Date()
-        state = .checking
-        let task = fetchManifest { [weak self] result in
-            guard let self, self.operationID == opID else { return }
-            self.activeCancel = nil
-            switch result {
-            case .success(let manifest):
-                guard let release = self.release(from: manifest, installed: installed) else {
-                    self.lastAvailableRelease = nil
-                    self.state = .idle
-                    return
-                }
-                self.install(release: release)
-            case .failure(let error):
-                if let urlError = error as? URLError, urlError.code == .cancelled { return }
-                self.state = .error(error.localizedDescription)
-                NSLog("TailRemote update retry failed: %@", error.localizedDescription)
-            }
-        }
-        activeCancel = { task.cancel() }
+        prepareAvailableUpdate(install: true, minInterval: 0)
     }
 
     static func supportsArm64XzOTA(osVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
@@ -394,6 +415,10 @@ final class AppUpdater {
 
     @inline(never)
     func presentAvailableUpdate(_ release: UpdateRelease) {
+        prepareAvailableUpdate()
+    }
+
+    private func showAvailableUpdate(_ release: UpdateRelease) {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = AppLanguage.t("update.availableTitle", ["version": release.version])
@@ -403,9 +428,8 @@ final class AppUpdater {
         let laterButton = alert.addButton(withTitle: AppLanguage.t("update.later"))
         laterButton.keyEquivalent = "\u{1b}"
         NonModalAlert.present(alert, tag: "update-available", onResponse: { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self,
-                  case .available(let current) = self.state, current == release else { return }
-            self.install(release: current)
+            guard response == .alertFirstButtonReturn, let self else { return }
+            self.prepareAvailableUpdate(install: true)
         })
     }
 

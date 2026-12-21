@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,6 +63,10 @@ bool tr_update_launch_terminal(const char *latest_version, const char *pkg_url,
 /* Fetch and parse the update manifest (respecting TAILREMOTE_UPDATE_URL and optional stop_flag). */
 bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
                      tr_update_info_t *out);
+/* Worker-thread manifest refresh with cached release retention on fetch failure. */
+bool tr_update_refresh_if_stale(const char *current_version, const atomic_bool *stop_flag,
+                                 tr_update_info_t *cached, uint64_t *last_checked_ms,
+                                 uint64_t now_ms, uint64_t min_interval_ms);
 
 #ifdef __cplusplus
 }

@@ -230,6 +230,7 @@ final class HostController {
             let response: Any
             switch (req.method, req.path) {
             case ("GET", "/api/status"):
+                AppUpdater.shared.checkIfStale()
                 let system = await PlatformStatusCache.shared.snapshot()
                 let sessions = await media.sessionSummaries()
                 response = buildStatusPayload(req, sessions: sessions, system: system)
@@ -261,6 +262,7 @@ final class HostController {
                 }
                 response = directStatusPayload(includeToken: true)
             case ("POST", "/api/offer"):
+                AppUpdater.shared.checkIfStale()
                 response = try await handleOffer(req)
             case ("POST", let p) where p.hasPrefix("/api/sessions/"):
                 response = try await handleSessionPost(req)

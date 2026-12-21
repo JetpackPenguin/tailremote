@@ -492,7 +492,9 @@ static void on_keyboard_keymap(void *data, struct wl_keyboard *kbd, uint32_t for
 
 static void on_keyboard_enter(void *data, struct wl_keyboard *kbd, uint32_t serial,
                               struct wl_surface *surface, struct wl_array *keys) {
-    (void)data; (void)kbd; (void)serial; (void)surface; (void)keys;
+    (void)kbd; (void)serial; (void)surface; (void)keys;
+    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
+    if (p->cfg.fuzz_steps <= 0) tr_panel_start_refresh_async(p);
 }
 
 static void on_keyboard_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,

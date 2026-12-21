@@ -123,6 +123,7 @@ struct DialogState {
     std::optional<tv::updater::UpdateInfo> activeUpdateInfo;
     std::string activeUpdateCurrentVer;
     bool updateCheckBusy = false, updateApplyBusy = false, updatePromptOpen = false;
+    bool updateCheckManualPending = false;
     float updateSpinAngle = 0.0f;
 
     HWND vddWindow = nullptr, vddStatusLbl = nullptr, vddInstallBtn = nullptr, vddCancelBtn = nullptr;

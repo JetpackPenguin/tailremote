@@ -12,7 +12,7 @@ extension AppUpdater {
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 15
         let session = URLSession(configuration: config)
-        var request = URLRequest(url: Self.manifestURL)
+        var request = URLRequest(url: manifestEndpoint)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let task = session.dataTask(with: request) { data, response, error in
             let result: Result<UpdateManifest, Error>
