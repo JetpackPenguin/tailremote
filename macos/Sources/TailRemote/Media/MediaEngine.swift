@@ -8,6 +8,7 @@ struct MediaTransportOfferOptions {
     var maxBitrateMbps: Int? = nil
     var codec: String? = nil
     var preferredCodec: String? = nil
+    var hdr: Bool = false
     var hevcLevel: Int? = nil
     var audio: Bool = false
     var hostIPs: [String]
@@ -217,7 +218,7 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hdr: Bool = false, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false) async throws -> (sessionID: String, sdp: String) {
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
@@ -266,6 +267,7 @@ final class MediaEngine {
                 maxBitrateMbps: maxBitrateMbps,
                 codec: codec,
                 preferredCodec: preferredCodec,
+                hdr: hdr && MediaColor.supportsHDR(displayID),
                 hevcLevel: hevcLevel,
                 audio: audio,
                 hostIPs: hostIPs,

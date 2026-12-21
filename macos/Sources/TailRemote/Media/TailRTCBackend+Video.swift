@@ -171,16 +171,16 @@ extension TailRTCSession {
     private func ensureEncoderLocked(
         width: Int32,
         height: Int32,
-        wideGamut: Bool
+        color: MediaColor
     ) -> (session: VTCompressionSession?, oldEncoder: OwnedVTEncoder?, lowLatency: Bool) {
-        if let vtEncoder, vtWidth == width, vtHeight == height, vtWideGamut == wideGamut {
+        if let vtEncoder, vtWidth == width, vtHeight == height, vtColor == color {
             return (vtEncoder.session, nil, vtEncoder.isLowLatencyRateControl)
         }
         let oldEncoder = vtEncoder
         vtEncoder = nil
         vtWidth = 0
         vtHeight = 0
-        vtWideGamut = false
+        vtColor = .standard
 
         let codecType: CMVideoCodecType = isHEVC ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
         let is4K = Int(width) * Int(height) > 2560 * 1440
@@ -193,7 +193,7 @@ extension TailRTCSession {
             kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
         ]
         let attrs: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey: color.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey: [:]
         ]
 
@@ -256,16 +256,13 @@ extension TailRTCSession {
         }
 
         let initExpectedFps = max(1, targetFps)
-        let colorPrimaries: CFString = wideGamut
-            ? kCVImageBufferColorPrimaries_P3_D65
-            : kCVImageBufferColorPrimaries_ITU_R_709_2
         let coreProps: [(CFString, CFTypeRef)] = [
             (kVTCompressionPropertyKey_RealTime, kCFBooleanTrue),
             (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
-            (kVTCompressionPropertyKey_ProfileLevel, profileLevel),
-            (kVTCompressionPropertyKey_ColorPrimaries, colorPrimaries),
-            (kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_sRGB),
-            (kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+            (kVTCompressionPropertyKey_ProfileLevel, color == .hdr10 ? kVTProfileLevel_HEVC_Main10_AutoLevel : profileLevel),
+            (kVTCompressionPropertyKey_ColorPrimaries, color.primaries),
+            (kVTCompressionPropertyKey_TransferFunction, color.transfer),
+            (kVTCompressionPropertyKey_YCbCrMatrix, color.matrix),
             (kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: initExpectedFps)),
             (kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: 7200)),
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 240))
@@ -298,7 +295,7 @@ extension TailRTCSession {
         )
         vtWidth = width
         vtHeight = height
-        vtWideGamut = wideGamut
+        vtColor = color
         lastEncodeTimestampNs = 0
         lastVTPtsNs = 0
         appliedExpectedFps = initExpectedFps
@@ -310,10 +307,10 @@ extension TailRTCSession {
         return (created, oldEncoder, lowLatencyRateControl)
     }
 
-    func prepareVideoEncoder(width: Int, height: Int, wideGamut: Bool) {
+    func prepareVideoEncoder(width: Int, height: Int, color: MediaColor) {
         let oldEncoder: OwnedVTEncoder? = encodeLock.withLock {
             guard !isClosed else { return nil }
-            return ensureEncoderLocked(width: Int32(width), height: Int32(height), wideGamut: wideGamut).oldEncoder
+            return ensureEncoderLocked(width: Int32(width), height: Int32(height), color: color).oldEncoder
         }
         oldEncoder?.invalidateAndRelease()
     }
@@ -324,11 +321,10 @@ extension TailRTCSession {
         }
     }
 
-    private static func isWideGamutPixelBuffer(_ pixelBuffer: CVPixelBuffer) -> Bool {
-        guard let raw = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferColorPrimariesKey, nil) else {
-            return false
-        }
-        return CFEqual(raw, kCVImageBufferColorPrimaries_P3_D65)
+    private static func pixelColor(_ buffer: CVPixelBuffer) -> MediaColor {
+        if CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange { return .hdr10 }
+        guard let raw = CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nil) else { return .standard }
+        return CFEqual(raw, kCVImageBufferColorPrimaries_P3_D65) ? .displayP3 : .standard
     }
 
     static let hevcMaxPtsStepNs: Int64 = 500_000_000
@@ -354,11 +350,11 @@ extension TailRTCSession {
         let width = Int32(CVPixelBufferGetWidth(pixelBuffer))
         let height = Int32(CVPixelBufferGetHeight(pixelBuffer))
         guard width > 0, height > 0 else { return }
-        let frameWideGamut = Self.isWideGamutPixelBuffer(pixelBuffer)
+        let frameColor = Self.pixelColor(pixelBuffer)
 
         let (session, oldEncoder, lowLatency, shouldForceKF, vtPtsNs, frameDurationNs, expectedFpsUpdate, settleActive): (VTCompressionSession?, OwnedVTEncoder?, Bool, Bool, Int64, Int64, Int?, Bool) = encodeLock.withLock {
             guard !isClosed else { return (nil, nil, false, false, 0, 0, nil, false) }
-            let (enc, old, isLL) = ensureEncoderLocked(width: width, height: height, wideGamut: frameWideGamut)
+            let (enc, old, isLL) = ensureEncoderLocked(width: width, height: height, color: frameColor)
             let (kf, kfDropped, currentBps): (Bool, Bool, Int) = stateLock.withLock { state in
                 let result = forceKeyFrame || state.pendingKeyFrame
                 state.pendingKeyFrame = false

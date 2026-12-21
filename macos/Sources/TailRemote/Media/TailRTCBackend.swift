@@ -142,7 +142,8 @@ final class TailRTCSession {
     var vtEncoder: OwnedVTEncoder?
     var vtWidth: Int32 = 0
     var vtHeight: Int32 = 0
-    var vtWideGamut: Bool = false
+    var vtColor: MediaColor = .standard
+    @MainActor private(set) var hdrNegotiated = false
     var targetFps: Int = 30
     var lastEncodeTimestampNs: Int64 = 0
     var lastVTPtsNs: Int64 = 0
@@ -487,13 +488,14 @@ final class TailRTCSession {
         let wantHEVC: Bool
         if requestedRaw == "H265" || requestedRaw == "HEVC" {
             wantHEVC = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
-        } else if requestedRaw == "AUTO" && (preferredRaw == "H265" || preferredRaw == "HEVC") {
+        } else if requestedRaw == "AUTO" && (preferredRaw == "H265" || preferredRaw == "HEVC" || options.hdr) {
             wantHEVC = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
         } else {
             wantHEVC = false
         }
 
         tailrtc_set_preferred_codec(rtc, wantHEVC ? "H265" : "H264")
+        tailrtc_set_prefer_h265_main10(rtc, options.hdr && wantHEVC ? 1 : 0)
         tailrtc_set_tailscale_only(rtc, options.direct ? 0 : 1)
         if let fixedBps {
             tailrtc_set_bitrate_limits(rtc, UInt32(fixedBps), UInt32(fixedBps))
@@ -513,6 +515,7 @@ final class TailRTCSession {
         tailrtc_get_stats(rtc, &stats)
 
         let negotiatedHEVC = (stats.negotiated_codec == TAILRTC_CODEC_H265)
+        hdrNegotiated = options.hdr && negotiatedHEVC && stats.negotiated_h265_profile_id == 2
         let resolvedProfile: CFString
         let limits: CaptureLimits
         let encName: String
@@ -706,6 +709,7 @@ final class TailRTCSession {
         var result: [String: Any] = [
             "encoderImplementation": encSnap.name,
             "powerEfficientEncoder": true,
+            "hdr": encodeLock.withLock { vtEncoder != nil && vtColor == .hdr10 },
             "framesPerSecond": encSnap.fps,
             "frameWidth": encSnap.width,
             "frameHeight": encSnap.height,
