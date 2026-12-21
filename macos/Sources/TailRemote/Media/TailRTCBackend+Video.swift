@@ -310,6 +310,14 @@ extension TailRTCSession {
         return (created, oldEncoder, lowLatencyRateControl)
     }
 
+    func prepareVideoEncoder(width: Int, height: Int, wideGamut: Bool) {
+        let oldEncoder: OwnedVTEncoder? = encodeLock.withLock {
+            guard !isClosed else { return nil }
+            return ensureEncoderLocked(width: Int32(width), height: Int32(height), wideGamut: wideGamut).oldEncoder
+        }
+        oldEncoder?.invalidateAndRelease()
+    }
+
     func setPostStopSettle(_ active: Bool) {
         encodeLock.withLock {
             isPostStopSettle = active

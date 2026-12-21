@@ -338,6 +338,10 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         self.config = config
         self.stream = stream
+        let width = config.width, height = config.height
+        queue.async {
+            self.transport.prepareVideoEncoder(width: width, height: height, wideGamut: wideGamut)
+        }
     }
 
     static func isWideGamutDisplay(_ displayID: CGDirectDisplayID) -> Bool {
