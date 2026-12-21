@@ -1,5 +1,4 @@
 #include "PanelState.h"
-#include <cstdio>
 
 namespace panel_ui {
 
@@ -8,7 +7,7 @@ static void drawControl(int id) {
     if (!control.visible) return;
     const RECT r = control.rect;
     if (control.scrollable && (r.bottom <= px(kHeaderH) || r.top >= px(height - kFooterH))) return;
-    auto *rt = theme.hwndRT.Get();
+    auto *rt = theme.panelRT.Get();
     rt->SetTransform(D2D1::Matrix3x2F::Translation(float(r.left), float(r.top)));
     const int bw = r.right - r.left, bh = r.bottom - r.top;
     bool enabled = control.enabled;
@@ -504,58 +503,77 @@ void discardPanelTarget() {
     btnGlowBmp.Reset();
     greenGlowBmp.Reset();
     compactGlowBmp.Reset();
-    theme.hwndRT.Reset();
+    theme.panelRT.Reset();
+    if (theme.panelDC) {
+        if (theme.panelOldBitmap)
+            SelectObject(theme.panelDC, theme.panelOldBitmap);
+        if (theme.panelBitmap)
+            DeleteObject(theme.panelBitmap);
+        DeleteDC(theme.panelDC);
+    }
+    theme.panelDC = nullptr;
+    theme.panelBitmap = nullptr;
+    theme.panelOldBitmap = nullptr;
+    theme.panelSize = {};
 }
 
-static void logPanelRenderFallback(const char *reason, HRESULT hr) {
-    char msg[128]{};
-    std::snprintf(msg, sizeof(msg), "TailRemote panel: %s (0x%08lX)\n", reason, static_cast<unsigned long>(hr));
-    OutputDebugStringA(msg);
-}
-
-static bool createPanelRenderTarget(const RECT &client) {
-    if (!theme.d2dFactory || client.right <= 0 || client.bottom <= 0)
+static bool preparePanelBuffer(HDC dc, const RECT &client) {
+    if (client.right <= 0 || client.bottom <= 0 || !theme.d2dFactory)
         return false;
-    auto createForMode = [&](PanelRenderMode mode) -> HRESULT {
-        theme.hwndRT.Reset();
-        const D2D1_RENDER_TARGET_TYPE targetType =
-            mode == PanelRenderMode::Software ? D2D1_RENDER_TARGET_TYPE_SOFTWARE : D2D1_RENDER_TARGET_TYPE_DEFAULT;
-        auto props = D2D1::RenderTargetProperties(
-            targetType, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
-        auto hwndProps = D2D1::HwndRenderTargetProperties(window, D2D1::SizeU(client.right, client.bottom));
-        return theme.d2dFactory->CreateHwndRenderTarget(props, hwndProps, &theme.hwndRT);
-    };
-
-    const PanelRenderMode mode = theme.renderTargetPolicy.preferredMode();
-    HRESULT hr = createForMode(mode);
-    if (FAILED(hr) || !theme.hwndRT) {
-        if (theme.renderTargetPolicy.onCreateFailure(mode)) {
-            logPanelRenderFallback("CreateHwndRenderTarget failed, using software renderer", hr);
-            hr = createForMode(PanelRenderMode::Software);
-            if (FAILED(hr) || !theme.hwndRT) {
-                theme.hwndRT.Reset();
-                logPanelRenderFallback("software CreateHwndRenderTarget failed", hr);
-                return false;
-            }
-        } else {
-            theme.hwndRT.Reset();
-            logPanelRenderFallback("software CreateHwndRenderTarget failed", hr);
+    if (theme.panelRT && theme.panelSize.cx == client.right && theme.panelSize.cy == client.bottom)
+        return true;
+    if (!theme.panelDC)
+        theme.panelDC = CreateCompatibleDC(dc);
+    if (!theme.panelDC)
+        return false;
+    if (theme.panelSize.cx != client.right || theme.panelSize.cy != client.bottom) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = client.right;
+        info.bmiHeader.biHeight = -client.bottom;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void *bits = nullptr;
+        HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bitmap)
+            return false;
+        auto old = SelectObject(theme.panelDC, bitmap);
+        if (!old || old == HGDI_ERROR) {
+            DeleteObject(bitmap);
             return false;
         }
+        if (theme.panelBitmap)
+            DeleteObject(theme.panelBitmap);
+        else
+            theme.panelOldBitmap = old;
+        theme.panelBitmap = bitmap;
+        theme.panelSize = {client.right, client.bottom};
     }
-    theme.drawingPanel = true;
-    applyTextRenderingParams();
+    if (!theme.panelRT) {
+        auto props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+        if (FAILED(theme.d2dFactory->CreateDCRenderTarget(&props, &theme.panelRT)))
+            return false;
+        theme.drawingPanel = true;
+        applyTextRenderingParams();
+        theme.drawingPanel = false;
+    }
+    if (FAILED(theme.panelRT->BindDC(theme.panelDC, &client))) {
+        discardPanelTarget();
+        return false;
+    }
     return true;
 }
 
 void paint() {
     PAINTSTRUCT ps{};
-    BeginPaint(window, &ps);
+    HDC dc = BeginPaint(window, &ps);
     RECT client{};
     GetClientRect(window, &client);
-    if (!theme.hwndRT)
-        createPanelRenderTarget(client);
-    if (auto *rt = theme.hwndRT.Get()) {
+    if (preparePanelBuffer(dc, client)) {
+        auto *rt = theme.panelRT.Get();
         theme.drawingPanel = true;
         rt->BeginDraw();
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -641,16 +659,10 @@ void paint() {
             drawControl(id);
         const HRESULT endHr = rt->EndDraw();
         if (SUCCEEDED(endHr)) {
-            theme.renderTargetPolicy.onDrawSuccess();
-        } else {
-            bool switchedToSoftware = false;
-            const bool shouldRepaint =
-                theme.renderTargetPolicy.onDrawFailure(endHr == D2DERR_RECREATE_TARGET, &switchedToSoftware);
-            if (switchedToSoftware)
-                logPanelRenderFallback("EndDraw failed, switching to software renderer", endHr);
+            BitBlt(dc, 0, 0, client.right, client.bottom, theme.panelDC, 0, 0, SRCCOPY);
+        } else if (endHr == D2DERR_RECREATE_TARGET) {
             discardPanelTarget();
-            if (shouldRepaint)
-                InvalidateRect(window, nullptr, FALSE);
+            InvalidateRect(window, nullptr, FALSE);
         }
     }
     theme.drawingPanel = false;

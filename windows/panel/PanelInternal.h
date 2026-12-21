@@ -1,7 +1,6 @@
 #pragma once
 #include "Model.h"
 #include "I18n.h"
-#include "RenderTargetPolicy.h"
 #include "updater/Updater.h"
 #include "VirtualDisplay.h"
 #include <windowsx.h>
@@ -91,10 +90,13 @@ constexpr int kMaxH = 680;
 struct ThemeState {
     ComPtr<ID2D1Factory> d2dFactory;
     ComPtr<ID2D1DCRenderTarget> d2dRT;
-    ComPtr<ID2D1HwndRenderTarget> hwndRT;
-    PanelRenderTargetPolicy renderTargetPolicy{};
+    ComPtr<ID2D1DCRenderTarget> panelRT;
+    HDC panelDC = nullptr;
+    HBITMAP panelBitmap = nullptr;
+    HGDIOBJ panelOldBitmap = nullptr;
+    SIZE panelSize{};
     ID2D1RenderTarget *drawingTarget() const {
-        return drawingPanel ? static_cast<ID2D1RenderTarget *>(hwndRT.Get()) : d2dRT.Get();
+        return drawingPanel ? static_cast<ID2D1RenderTarget *>(panelRT.Get()) : d2dRT.Get();
     }
     bool drawingPanel = false;
     ComPtr<IDWriteFactory> dwFactory;
@@ -153,6 +155,7 @@ float pxf(float n);
 D2D1_COLOR_F d2dColor(COLORREF c, float a = 1.0f);
 ComPtr<ID2D1SolidColorBrush> makeBrush(COLORREF c, float a = 1.0f);
 void ensureD2D();
+void discardPanelTarget();
 void fillRoundRect(float x, float y, float w, float h, float r, COLORREF fill, COLORREF edge,
                    float edgeAlpha = 1.0f, float stroke = 1.0f);
 void fillGradientButton(float x, float y, float w, float h, float r, COLORREF topCol, COLORREF botCol,

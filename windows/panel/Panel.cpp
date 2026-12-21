@@ -326,8 +326,6 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         break;
     case WM_SIZE:
         if (a != SIZE_MINIMIZED && LOWORD(b) > 0 && HIWORD(b) > 0) {
-            if (theme.hwndRT && FAILED(theme.hwndRT->Resize(D2D1::SizeU(LOWORD(b), HIWORD(b)))))
-                discardPanelTarget();
             layout();
             if (IsWindowVisible(w))
                 RedrawWindow(w, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);

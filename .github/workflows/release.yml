@@ -297,7 +297,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path $env:LOCALAPPDATA 'TailRemoteBuild\build-x64\Release\TailRemote.exe'
-          ./tests/gui/windows_ui_smoke.ps1 -ExePath $exe
+          ./tests/gui/windows_panel_render.ps1 -ExePath $exe -CaptureDirectory (Join-Path $env:RUNNER_TEMP 'panel-render')
 
       - name: Windows size ledger
         shell: pwsh
