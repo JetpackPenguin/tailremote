@@ -225,4 +225,46 @@ final class PeersAuthTests: XCTestCase {
         )
         XCTAssertEqual(remoteDirectPost.status, 403)
     }
+
+    func testConcurrentDiscoveryPreservesEachCallersRecentPeersAndNodes() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-peer-discovery-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let cache = root.appendingPathComponent("settings.json")
+        let probing = try XCTUnwrap(TSAccess.Node(dictionary: [
+            "ID": "probing", "DNSName": "192.0.2.1", "OS": "macOS", "Online": true,
+        ]))
+        let offline = try XCTUnwrap(TSAccess.Node(dictionary: [
+            "ID": "recent", "DNSName": "studio.ts.net.", "OS": "macOS", "Online": false,
+            "LastSeen": "2026-12-20T12:00:00Z",
+        ]))
+        let other = try XCTUnwrap(TSAccess.Node(dictionary: [
+            "ID": "other", "DNSName": "office.ts.net.", "OS": "windows", "Online": false,
+        ]))
+        XCTAssertTrue(WakeOnLAN.loadCachedPeers(from: cache).isEmpty)
+        let endpoint = expectation(description: "Peer endpoint discovery")
+        let hub = expectation(description: "Hub discovery")
+        let menu = expectation(description: "Menu discovery")
+        PeerDiscovery.discover(recent: [:], nodes: [probing, offline], wolCacheURL: cache) { result in
+            XCTAssertEqual(try? result.get(), [])
+            endpoint.fulfill()
+        }
+        PeerDiscovery.discover(recent: [offline.ID: "Studio"], nodes: [offline], wolCacheURL: cache) { result in
+            let peers = try? result.get()
+            XCTAssertEqual(peers?.map(\.id), [offline.ID])
+            XCTAssertEqual(peers?.first?.hostName, "Studio")
+            XCTAssertEqual(peers?.first?.available, false)
+            XCTAssertEqual(peers?.first?.canWake, false)
+            XCTAssertEqual(peers?.first?.lastSeen, PeerDiscovery.parseRFC3339(offline.LastSeen))
+            hub.fulfill()
+        }
+        PeerDiscovery.discover(recent: [other.ID: "Office"], nodes: [other], wolCacheURL: cache) { result in
+            let peers = try? result.get()
+            XCTAssertEqual(peers?.map(\.id), [other.ID])
+            XCTAssertEqual(peers?.first?.hostName, "Office")
+            menu.fulfill()
+        }
+        await fulfillment(of: [endpoint, hub, menu], timeout: 4)
+        let payload = try await PeerDiscovery.discoverJSONPayload(nodes: [probing, offline], wolCacheURL: cache)
+        XCTAssertTrue(payload.isEmpty)
+    }
 }

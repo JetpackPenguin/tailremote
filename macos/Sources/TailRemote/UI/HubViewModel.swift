@@ -371,21 +371,20 @@ final class HubViewModel {
                 finish()
                 return
             }
-            let onPartial: (@Sendable ([DesktopPeer]) -> Void)?
-            if self.peers.isEmpty {
-                onPartial = { [weak self] partial in
-                    DispatchQueue.main.async {
-                        guard let self, self.refreshInFlight, partial.count > self.peers.count else { return }
-                        let merged = self.reconcileViewing(partial, since: startEpoch)
-                        self.performBatch {
-                            self.discoveryError = nil
-                            self.peers = merged
-                        }
-                        self.onPeersUpdated(merged)
+            let onPartial: @Sendable ([DesktopPeer]) -> Void = { [weak self] partial in
+                DispatchQueue.main.async {
+                    guard let self, self.refreshInFlight else { return }
+                    let updates = Dictionary(uniqueKeysWithValues: partial.map { ($0.id, $0) })
+                    let existingIDs = Set(self.peers.map(\.id))
+                    let found = self.peers.map { updates[$0.id] ?? $0 }
+                        + partial.filter { !existingIDs.contains($0.id) }
+                    let merged = self.reconcileViewing(found, since: startEpoch)
+                    self.performBatch {
+                        self.discoveryError = nil
+                        self.peers = merged
                     }
+                    self.onPeersUpdated(merged)
                 }
-            } else {
-                onPartial = nil
             }
             PeerDiscovery.discover(
                 recent: self.readRecent(),

@@ -69,6 +69,7 @@ function startViewer() {
   let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay;
   let hideTimer;
   let viewerHz = 60;
+  let viewerHzPending = true;
   let selectionGeneration = 0;
 
   const getHost = () => host;
@@ -114,24 +115,26 @@ function startViewer() {
     };
   }
 
-  const viewerHzReady = measureViewerHz().then((hz) => {
+  function applyViewerFps() {
+    const cur = getCurrent();
+    if (!cur?.id || !prefs || cur.fps === prefs.fps) return;
+    cur.fps = prefs.fps;
+    const mode = streamMode(prefs);
+    api('/api/sessions/' + encodeURIComponent(cur.id) + '/stream', 'POST', {
+      fps: mode.fps,
+      updateBitrate: true,
+      maxBitrateMbps: mode.maxBitrateMbps,
+    }).catch(() => {});
+  }
+
+  measureViewerHz().then((hz) => {
     viewerHz = hz;
-    if (display && prefs && !prefs.dataSaver) {
-      const nextFps = streamMode(prefs).fps;
-      if (nextFps > prefs.fps) {
-        prefs.fps = nextFps;
-        refreshBadges();
-        const cur = getCurrent();
-        if (cur?.id && cur.pc?.connectionState === 'connected') {
-          api('/api/sessions/' + encodeURIComponent(cur.id) + '/stream', 'POST', {
-            fps: nextFps,
-            updateBitrate: true,
-            maxBitrateMbps: null,
-          }).catch(() => {});
-        }
-      }
+    viewerHzPending = false;
+    if (display && prefs) {
+      prefs.fps = streamMode(prefs).fps;
+      refreshBadges();
+      applyViewerFps();
     }
-    return hz;
   });
 
   const prefKey = () => 'tailremote.display.' + display.id;
@@ -364,8 +367,6 @@ function startViewer() {
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
-    await viewerHzReady;
-    if (!isSelectionCurrent(generation)) return;
     if (next.isVirtual && matchViewer && !phoneViewer) {
       const isWin = host.platform === 'windows';
       const target = viewerMatchTarget(host.platform, { virtual: true });
@@ -498,6 +499,7 @@ function startViewer() {
   }
 
   session = initSession({
+    getOfferFps: () => viewerHzPending ? Math.max(prefs.fps, 120) : prefs.fps,
     touchViewer,
     getHost,
     getDisplay,
@@ -514,6 +516,7 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
+    onSessionReady: applyViewerFps,
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,

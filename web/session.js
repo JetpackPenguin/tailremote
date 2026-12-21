@@ -99,10 +99,12 @@ export function initSession({
   getHost,
   getDisplay,
   getPrefs,
+  getOfferFps,
   refreshSound,
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onSessionReady,
   getInput,
   getTransfer,
   getOverlay,
@@ -590,20 +592,22 @@ export function initSession({
       const effectiveCodec = hevcAutoFallback && prefs.codec === 'auto' ? 'H264' : prefs.codec;
       const wantHdr = Boolean(prefs.hdr && display.hdr && (host.codecs || []).includes('H265') && effectiveCodec !== 'H264');
       const preferHdr = wantHdr && hasMain10HEVC(localCodecs);
+      const requestFps = prefs.fps;
+      const offerFps = getOfferFps();
       const autoHEVC = !preferHdr && effectiveCodec === 'auto' &&
-        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, prefs.fps);
+        await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, offerFps);
       const preferred = codecName(preferHdr ? 'H265' : (effectiveCodec === 'auto' ? (autoHEVC ? 'H265' : 'H264') : effectiveCodec));
       if (localCodecs.length && transceiver.setCodecPreferences) {
         transceiver.setCodecPreferences(sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr));
       }
       if (prefs.audio) pc.addTransceiver('audio', { direction: 'recvonly' });
-      const offerMeta = await setViewerOffer(pc, streamGeometry, prefs.fps, effectiveCodec, preferHdr);
+      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec, preferHdr);
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       const request = {
         sdp: pc.localDescription.sdp,
         displayID: display.id,
-        fps: prefs.fps,
+        fps: requestFps,
         audio: prefs.audio,
         showCursor: false,
         clientId: getClientId(),
@@ -623,6 +627,7 @@ export function initSession({
         request.maxHeight = maxSize.maxHeight;
       }
       session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
+      session.fps = request.fps;
       const answer = await api('/api/offer', 'POST', request);
       session.id = answer.sessionID;
       if (generation !== version) {
@@ -631,6 +636,7 @@ export function initSession({
       }
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       if (generation !== version) return;
+      onSessionReady?.();
       $('sound').disabled = false;
       ensureVideoPlaying();
     } catch (error) {
