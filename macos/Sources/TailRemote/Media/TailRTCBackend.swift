@@ -139,8 +139,6 @@ final class TailRTCSession {
     var packetizeRTC: OpaquePointer?
     var audioRTC: OpaquePointer?
     var opusEncoder: AudioToolboxOpusEncoder?
-    var audioRtpTimestamp: UInt32 = 0
-    var lastAudioHostTimeNs: UInt64 = 0
     var vtEncoder: OwnedVTEncoder?
     var vtWidth: Int32 = 0
     var vtHeight: Int32 = 0
@@ -510,6 +508,7 @@ final class TailRTCSession {
             throw MediaError("TailRTC failed to negotiate SDP offer (rc=\(rc)).")
         }
 
+        tailrtc_set_media_clock(rtc, DispatchTime.now().uptimeNanoseconds)
         var stats = tailrtc_stats_t()
         tailrtc_get_stats(rtc, &stats)
 
