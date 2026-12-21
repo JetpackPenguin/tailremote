@@ -42,8 +42,14 @@ struct tr_capture_pw {
     bool has_format;
     bool has_modifier;
 
+    tr_cursor_theme_t theme;
+    pthread_t shape_thread;
+    bool shape_thread_started;
     tr_pw_cursor_state_t cursor;
     int32_t cursor_x;
     int32_t cursor_y;
     bool has_cursor_pos;
 };
+
+void tr_pw_shape_start(tr_capture_pw_t *pw);
+void tr_pw_shape_stop(tr_capture_pw_t *pw);

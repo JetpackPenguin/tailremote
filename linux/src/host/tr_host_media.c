@@ -1,5 +1,6 @@
 #include "tr_host_internal.h"
 #include "transfer_pacer.h"
+#include "capture/tr_cursor_hash.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -46,12 +47,26 @@ static void on_encoded_packet(const tr_encoded_pkt_t *pkt, void *userdata) {
     s->total_encode_sec += pkt->encode_ms / 1000.0;
 }
 
+void tr_host_media_cursor_shape(tr_session_t *s, uint8_t shape) {
+    if (!s || !s->rtc || shape >= TR_CURSOR_SHAPE_COUNT ||
+        (s->cursor_shape_sent && s->cursor_shape == shape)) return;
+    const char *name = tr_cursor_shape_name(shape);
+    size_t len = strlen(name);
+    uint8_t frame[32] = {0x11u, (uint8_t)len};
+    memcpy(frame + 2, name, len);
+    if (tailrtc_send_datachannel_binary(s->rtc, frame, len + 2) == 0) {
+        s->cursor_shape_sent = true;
+        s->cursor_shape = shape;
+    }
+}
+
 static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
     if (!s || !frame || frame->width == 0 || frame->height == 0) return;
     if (!atomic_load(&s->connected) || atomic_load(&s->tearing_down)) return;
 
     pthread_mutex_lock(&s->media_mu);
+    if (frame->has_cursor_shape) tr_host_media_cursor_shape(s, frame->cursor_shape);
     bool congested = false;
     bool bitrate_updated = false;
     if (atomic_exchange_explicit(&s->pending_bitrate_dirty, false, memory_order_acquire)) {
@@ -213,6 +228,10 @@ void tr_host_media_on_datachannel_open(tr_session_t *s, const char *label) {
     if (strcmp(label, "input") == 0) {
         const uint8_t msg[2] = { 0x10u, 0u };
         tailrtc_send_datachannel_binary(s->rtc, msg, sizeof(msg));
+        pthread_mutex_lock(&s->media_mu);
+        s->cursor_shape_sent = false;
+        if (s->cap) tr_capture_request_settle(s->cap);
+        pthread_mutex_unlock(&s->media_mu);
         if (atomic_load(&s->codec_mismatch)) {
             static const char k_reneg[] = "display-configuration-changed";
             pthread_mutex_lock(&s->media_mu);

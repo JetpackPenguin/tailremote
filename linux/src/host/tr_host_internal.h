@@ -50,6 +50,8 @@ typedef struct tr_session {
     int fps;
     uint32_t max_bitrate_bps;
     bool show_cursor;
+    bool cursor_shape_sent;
+    uint8_t cursor_shape;
     bool audio_enabled;
     tr_codec_t codec;
     tr_capture_limits_t capture_limits;
@@ -201,3 +203,5 @@ void tr_host_handle_displays(tr_host_t *host, tailhttp_conn_t *conn, const tailh
 void tr_host_handle_drop_target(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 void tr_host_handle_upload(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
+
+void tr_host_media_cursor_shape(tr_session_t *s, uint8_t shape);

@@ -196,6 +196,19 @@ int main(void) {
     CHECK(g_rec.text_dc_calls == 0);
 
     reset_rec();
+    const char *names[] = {"default", "none", "text", "pointer", "ew-resize", "ns-resize",
+        "nwse-resize", "nesw-resize", "move", "wait", "progress", "crosshair", "not-allowed", "grab", "grabbing"};
+    for (uint8_t shape = 0; shape < 15; ++shape) {
+        tr_host_media_cursor_shape(&s, shape);
+        CHECK(g_rec.binary_calls == shape + 1);
+        CHECK(g_rec.binary_buf[0] == 0x11 && g_rec.binary_buf[1] == strlen(names[shape]));
+        CHECK(g_rec.binary_len == strlen(names[shape]) + 2);
+        CHECK(memcmp(g_rec.binary_buf + 2, names[shape], strlen(names[shape])) == 0);
+        tr_host_media_cursor_shape(&s, shape);
+        CHECK(g_rec.binary_calls == shape + 1);
+        CHECK(g_rec.text_dc_calls == 0);
+    }
+    reset_rec();
     atomic_store(&s.codec_mismatch, true);
     tr_host_media_on_datachannel_open(&s, "input");
     CHECK(g_rec.binary_calls == 1);

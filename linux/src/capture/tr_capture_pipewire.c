@@ -196,7 +196,14 @@ static void on_stream_param_changed(void *userdata, uint32_t id, const struct sp
 }
 
 static void on_stream_add_buffer(void *userdata, struct pw_buffer *buffer) {
-    (void)userdata;
+    tr_capture_pw_t *pw = userdata;
+    if (buffer && buffer->buffer && buffer->buffer->n_datas) {
+        size_t need = buffer->buffer->datas[0].maxsize;
+        if (need > pw->cursor.scratch_cap) {
+            uint8_t *data = realloc(pw->cursor.scratch, need);
+            if (data) { pw->cursor.scratch = data; pw->cursor.scratch_cap = need; }
+        }
+    }
     if (!buffer) {
         return;
     }
@@ -247,6 +254,8 @@ static void emit_buffer(tr_capture_pw_t *pw, struct pw_buffer *b) {
     frame.drm_format = pw->drm_format;
     frame.dmabuf_fd  = -1;
     frame.pts_us     = mono_us();
+    frame.has_cursor_shape = pw->cursor.shape_known;
+    frame.cursor_shape = pw->cursor.shape;
 
     bool want_cursor = atomic_load(&pw->show_cursor);
     if (d->type == SPA_DATA_DmaBuf && d->fd >= 0 &&
@@ -403,6 +412,9 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     atomic_init(&pw->stopping, false);
     atomic_init(&pw->has_loop_tid, false);
     tr_pw_cursor_state_init(&pw->cursor, show_cursor);
+    tr_cursor_theme_settings(&pw->theme);
+    pw->cursor.shapes = malloc(sizeof(*pw->cursor.shapes));
+    if (pw->cursor.shapes) tr_cursor_hash_load(pw->cursor.shapes, &pw->theme);
 
     pw->loop = pw_thread_loop_new("tailremote-pw-cap", NULL);
     if (!pw->loop) {
@@ -464,6 +476,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     }
 
     pw_thread_loop_unlock(pw->loop);
+    tr_pw_shape_start(pw);
     tr_portal_session_add_closed_cb(pw->portal, on_portal_session_closed_cb, pw);
     if (tr_portal_session_is_virtual(pw->portal)) {
         tr_portal_virtual_attach_pw(pw, pw->portal);
@@ -672,6 +685,7 @@ void tr_capture_pw_destroy(tr_capture_pw_t *pw) {
         return;
     }
     atomic_store(&pw->stopping, true);
+    tr_pw_shape_stop(pw);
     pthread_mutex_lock(&pw->size_mu);
     pthread_cond_broadcast(&pw->size_cv);
     pthread_mutex_unlock(&pw->size_mu);

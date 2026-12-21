@@ -53,6 +53,8 @@ typedef struct {
     bool is_dmabuf;
     bool is_settle;         /* true for post-stop static refinement frames */
     bool y_invert;
+    bool has_cursor_shape;
+    uint8_t cursor_shape;
 } tr_frame_t;
 
 typedef void (*tr_frame_cb)(const tr_frame_t *frame, void *userdata);

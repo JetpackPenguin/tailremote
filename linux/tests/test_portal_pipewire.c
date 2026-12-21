@@ -293,7 +293,55 @@ static void test_virtual_restore_token_isolation(void) {
     unsetenv("XDG_CONFIG_HOME");
 }
 
+#ifdef TAILREMOTE_HAS_PIPEWIRE
+#include <spa/buffer/buffer.h>
+#include <spa/buffer/meta.h>
+
+static void test_cursor_metadata(void) {
+    struct {
+        struct spa_meta_cursor cursor;
+        struct spa_meta_bitmap bitmap;
+        uint8_t pixels[32];
+    } data = {0};
+    data.cursor.id = 1;
+    data.cursor.bitmap_offset = sizeof(data.cursor);
+    data.bitmap.format = SPA_VIDEO_FORMAT_RGBA;
+    data.bitmap.size = SPA_RECTANGLE(2, 2);
+    data.bitmap.stride = 16;
+    data.bitmap.offset = sizeof(data.bitmap);
+    memset(data.pixels, 255, sizeof(data.pixels));
+    struct spa_meta meta = {SPA_META_Cursor, sizeof(data), &data};
+    struct spa_buffer buffer = {.n_metas = 1, .metas = &meta};
+    tr_pw_cursor_state_t state;
+    tr_pw_cursor_state_init(&state, false);
+    int32_t x = 0, y = 0;
+    bool has_pos = false;
+    tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
+    TR_CHECK(state.shape_known && state.shape == 0 && state.bitmap_hash != 0);
+    TR_CHECK(has_pos);
+    uint64_t hash = state.bitmap_hash;
+    data.cursor.bitmap_offset = 0;
+    data.cursor.position.x = 37;
+    memset(data.pixels, 0, sizeof(data.pixels));
+    tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
+    TR_CHECK(state.bitmap_hash == hash && x == 37);
+    data.cursor.bitmap_offset = UINT32_MAX;
+    tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
+    TR_CHECK(state.bitmap_hash == hash);
+    data.cursor.bitmap_offset = sizeof(data.cursor);
+    data.bitmap.offset = UINT32_MAX;
+    tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
+    data.cursor.id = 0;
+    tr_pw_update_cursor_meta(&state, &buffer, &x, &y, &has_pos);
+    TR_CHECK(state.shape == 1);
+    tr_pw_cursor_state_destroy(&state);
+}
+#endif
+
 int main(void) {
+#ifdef TAILREMOTE_HAS_PIPEWIRE
+    test_cursor_metadata();
+#endif
     test_restore_token_persistence();
     test_virtual_restore_token_isolation();
     test_pipewire_format_and_layout();

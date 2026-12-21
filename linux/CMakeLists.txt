@@ -153,7 +153,10 @@ set(TR_LINUX_SOURCES
   src/capture/tr_portal_eis.c
   src/capture/tr_portal_dbus_input.c
   src/capture/tr_capture_pipewire.c
+  src/capture/tr_capture_pipewire_shape.c
   src/capture/tr_capture_pipewire_cursor.c
+  src/capture/tr_cursor_hash.c
+  src/capture/cursor/tr_cursor_theme.c
   src/encoder/tr_encoder_nvenc.c
   src/encoder/tr_encoder_nvenc_probe.c
   src/encoder/tr_encoder_vaapi.c
@@ -250,6 +253,12 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(test_cursor_hash tests/test_cursor_hash.c
+    src/capture/tr_cursor_hash.c src/capture/cursor/tr_cursor_theme.c
+    src/capture/tr_capture_pipewire_cursor.c)
+  target_include_directories(test_cursor_hash PRIVATE include src)
+  target_compile_options(test_cursor_hash PRIVATE -Wall -Wextra -Werror)
+  add_test(NAME test_cursor_hash COMMAND test_cursor_hash)
   add_executable(test_input_xkb
     tests/test_input_xkb.c
     src/input/tr_input_xkb.c
@@ -468,7 +477,10 @@ if(BUILD_TESTING)
     src/capture/tr_portal_eis.c
     src/capture/tr_portal_dbus_input.c
     src/capture/tr_capture_pipewire.c
+    src/capture/tr_capture_pipewire_shape.c
     src/capture/tr_capture_pipewire_cursor.c
+    src/capture/tr_cursor_hash.c
+    src/capture/cursor/tr_cursor_theme.c
     src/input/tr_input_portal.c
     src/input/tr_input_xkb.c
     src/tr_settings.c
@@ -568,6 +580,7 @@ if(BUILD_TESTING)
   add_executable(test_host_media_wire
     tests/test_host_media_wire.c
     src/host/tr_host_media.c
+    src/capture/tr_cursor_hash.c
   )
   target_include_directories(test_host_media_wire PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

@@ -400,7 +400,11 @@ static bool portal_step_select_sources_mode(sd_bus *bus, const char *session_han
 
 static bool portal_step_select_sources(sd_bus *bus, const char *session_handle,
                                        uint32_t source_types, bool show_cursor) {
-    if (portal_step_select_sources_mode(bus, session_handle, source_types, TR_PORTAL_CURSOR_METADATA)) {
+    uint32_t modes = 0;
+    int r = sd_bus_get_property_trivial(bus, TR_PORTAL_DEST, TR_PORTAL_PATH,
+        TR_PORTAL_IFACE_SC, "AvailableCursorModes", NULL, 'u', &modes);
+    if (r >= 0 && (modes & TR_PORTAL_CURSOR_METADATA) &&
+        portal_step_select_sources_mode(bus, session_handle, source_types, TR_PORTAL_CURSOR_METADATA)) {
         return true;
     }
     uint32_t fallback = show_cursor ? TR_PORTAL_CURSOR_EMBEDDED : TR_PORTAL_CURSOR_HIDDEN;

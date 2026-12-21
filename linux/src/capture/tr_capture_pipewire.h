@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tr_capture.h"
+#include "tr_cursor_hash.h"
 #include "tr_portal_session.h"
 
 #include <stdbool.h>
@@ -32,6 +33,10 @@ enum {
 #define TR_DRM_FORMAT_MOD_INVALID 0x00ffffffffffffffULL
 
 typedef struct tr_pw_cursor_state {
+    tr_cursor_hash_t *shapes;
+    uint64_t bitmap_hash;
+    uint8_t shape;
+    bool shape_known;
     bool show_cursor;
     bool cursor_visible;
     bool has_bitmap;
