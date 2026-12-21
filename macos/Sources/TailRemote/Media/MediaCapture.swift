@@ -134,6 +134,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     @MainActor
     func detachStream() -> SCStream? {
+        transport.advanceVideoEncoderGeneration()
         let current = stream
         stream = nil
         config = nil
@@ -144,6 +145,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func resetFrameStateForRestart() {
+        transport.advanceVideoEncoderGeneration()
         queue.sync {
             self.disarmSettleTimerLocked()
             self.cancelDropRetryTimerLocked()
@@ -288,6 +290,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func prepare(displayID: CGDirectDisplayID, fps: Int, limits: CaptureLimits,
                  maxSize: (width: Int, height: Int)? = nil, showCursor: Bool = false) async throws {
+        let generation = transport.advanceVideoEncoderGeneration()
         self.fps = fps
         queue.sync {
             self.queueFps = max(1, fps)
@@ -312,6 +315,10 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
         config.queueDepth = 6
         config.showsCursor = showCursor
+        let width = config.width, height = config.height
+        DispatchQueue.global(qos: .userInteractive).async {
+            self.transport.prepareVideoEncoder(width: width, height: height, color: color, generation: generation)
+        }
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         let streamID = ObjectIdentifier(stream)
         queue.sync {
@@ -336,10 +343,6 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         self.config = config
         self.stream = stream
-        let width = config.width, height = config.height
-        queue.async {
-            self.transport.prepareVideoEncoder(width: width, height: height, color: color)
-        }
     }
 
     @MainActor
@@ -418,6 +421,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated)
         let previousColor = MediaColor(configuration: config)
         let gamutChanged = color != previousColor
+        transport.advanceVideoEncoderGeneration()
         nativePixelSize = (pixelWidth, pixelHeight)
         applyFittedSize(to: config)
         color.apply(to: config)
@@ -461,6 +465,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let prevShowsCursor = config.showsCursor
         let previousColor = MediaColor(configuration: config)
         let gamutChanged = color != previousColor
+        transport.advanceVideoEncoderGeneration()
         self.displayID = newDisplayID
         self.nativePixelSize = (pixelWidth, pixelHeight)
         if let fps {
@@ -532,6 +537,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func update(fps: Int? = nil, showCursor: Bool? = nil) async throws {
         if let fps {
+            transport.advanceVideoEncoderGeneration()
             self.fps = fps
             queue.sync {
                 self.queueFps = max(1, fps)

@@ -176,6 +176,7 @@ extension TailRTCSession {
         if let vtEncoder, vtWidth == width, vtHeight == height, vtColor == color {
             return (vtEncoder.session, nil, vtEncoder.isLowLatencyRateControl)
         }
+        videoEncoderGeneration &+= 1
         let oldEncoder = vtEncoder
         vtEncoder = nil
         vtWidth = 0
@@ -307,12 +308,19 @@ extension TailRTCSession {
         return (created, oldEncoder, lowLatencyRateControl)
     }
 
-    func prepareVideoEncoder(width: Int, height: Int, color: MediaColor) {
-        let oldEncoder: OwnedVTEncoder? = encodeLock.withLock {
-            guard !isClosed else { return nil }
-            return ensureEncoderLocked(width: Int32(width), height: Int32(height), color: color).oldEncoder
+    @discardableResult
+    func advanceVideoEncoderGeneration() -> UInt64 {
+        encodeLock.withLock {
+            videoEncoderGeneration &+= 1
+            return videoEncoderGeneration
         }
-        oldEncoder?.invalidateAndRelease()
+    }
+
+    func prepareVideoEncoder(width: Int, height: Int, color: MediaColor, generation: UInt64) {
+        encodeLock.withLock {
+            guard !isClosed, vtEncoder == nil, videoEncoderGeneration == generation else { return }
+            _ = ensureEncoderLocked(width: Int32(width), height: Int32(height), color: color)
+        }
     }
 
     func setPostStopSettle(_ active: Bool) {

@@ -140,6 +140,7 @@ final class TailRTCSession {
     var audioRTC: OpaquePointer?
     var opusEncoder: AudioToolboxOpusEncoder?
     var vtEncoder: OwnedVTEncoder?
+    var videoEncoderGeneration: UInt64 = 0
     var vtWidth: Int32 = 0
     var vtHeight: Int32 = 0
     var vtColor: MediaColor = .standard
@@ -756,6 +757,7 @@ final class TailRTCSession {
         }
         let encoderToInvalidate: OwnedVTEncoder? = encodeLock.withLock {
             isClosed = true
+            videoEncoderGeneration &+= 1
             let enc = vtEncoder
             vtEncoder = nil
             return enc
