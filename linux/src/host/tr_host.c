@@ -487,7 +487,9 @@ int tr_host_start(tr_host_t *host) {
         snprintf(host->hostname, sizeof(host->hostname), "%s", host->ts.hostname);
     }
 
+    tr_host_lock_start(host);
     if (tr_host_start_http(host) != 0) {
+        tr_host_lock_stop(host);
         if (host->local_key_written) {
             tr_settings_remove_local_key(host->local_key);
             host->local_key_written = false;
@@ -559,6 +561,7 @@ void tr_host_stop(tr_host_t *host) {
     pthread_mutex_lock(&host->mu);
     host->stopping = true;
     pthread_mutex_unlock(&host->mu);
+    tr_host_lock_stop(host);
     tr_host_peers_cancel(host);
     if (host->reaper_started) {
         pthread_mutex_lock(&host->reaper_mu);

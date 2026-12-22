@@ -129,7 +129,10 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
     tr_jb_arr_end(&jb);
 
-    if (host->last_session_error[0]) {
+    if (host->session_locked) {
+        tr_jb_kv_str(&jb, "lastSessionErrorCode", "session-locked");
+        tr_jb_kv_str(&jb, "lastSessionError", "The host is locked. Unlock it on the host, then reconnect.");
+    } else if (host->last_session_error[0]) {
         tr_jb_kv_str(&jb, "lastSessionError", host->last_session_error);
     }
 

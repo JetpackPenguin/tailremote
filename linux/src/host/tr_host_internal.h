@@ -95,7 +95,13 @@ typedef struct tr_session {
     uint32_t last_pointer_seq;
 } tr_session_t;
 
+struct tr_host_lock;
+void tr_host_lock_start(tr_host_t *host);
+void tr_host_lock_stop(tr_host_t *host);
+
 struct tr_host {
+    struct tr_host_lock *lock_watch;
+    bool session_locked;
     tr_host_config_t cfg;
     char web_dir[PATH_MAX];
     char hostname[128];

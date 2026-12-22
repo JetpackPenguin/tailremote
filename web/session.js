@@ -138,7 +138,6 @@ export function initSession({
     if (summary && (!current || current.pc === pc)) lastRtcStats = summary;
     return summary;
   };
-
   const snapshotRtcStats = async (pc = current?.pc, timeoutMs = 250) => {
     if (!pc || pc.connectionState === 'closed') return lastRtcStats;
     let timer;
@@ -154,7 +153,6 @@ export function initSession({
       clearTimeout(timer);
     }
   };
-
   const readSessionVideoDiag = (pc) => readInboundVideoDiag(pc, recordRtcStats);
 
   const clearConnectOverlay = () => clearTimeout(connectOverlayTimer);
@@ -660,6 +658,10 @@ export function initSession({
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
         ov()?.showAuth();
+      } else if (error.code === 'session-locked') {
+        suppressAutoReconnect = true;
+        clearAutoReconnect(true);
+        ov()?.showConnection(t('conn.sessionLocked'), true, { context: 'WebRTC signaling', hostErrorCode: error.code, hostError: error.detail || error.message });
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

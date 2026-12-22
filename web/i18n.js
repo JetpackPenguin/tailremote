@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6030ed7d73a7';
+export const I18N_VERSION = '4acc6f2e7959';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -66,7 +66,7 @@ const EN_DICT = {
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
-  "conn.sessionLocked": "Windows is locked. Unlock it on the host or enable Remote Unlock.",
+  "conn.sessionLocked": "The host is locked. Unlock it on the host, then reconnect.",
   "conn.reverseControl": "{name} is controlling this device. Switching will disconnect its remote desktop sessions with this device.",
   "conn.kept": "Existing connection kept.",
   "toolbar.aria": "Desktop controls",

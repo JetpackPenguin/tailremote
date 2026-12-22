@@ -416,7 +416,15 @@ export function initOverlay({
               hudPath = rec.networkPath || '';
               setRevealRelayState(hudPath);
             })
-            .catch(() => {});
+            .catch(async (error) => {
+              if (error.status !== 404 || getCurrent() !== curSession) return;
+              const cause = await probeHostCaptureCause(true);
+              if (!cause || getCurrent() !== curSession) return;
+              session?.stopSession();
+              showConnection(cause.message, true, {
+                context: 'WebRTC session', hostErrorCode: cause.code, hostError: cause.rawError,
+              });
+            });
         }
       }
       try {

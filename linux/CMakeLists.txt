@@ -135,6 +135,7 @@ set(TR_LINUX_SOURCES
   ${TR_WOL_SOURCES}
   src/mdns/tr_mdns.c
   src/host/tr_host.c
+  src/host/tr_host_lock.c
   src/host/tr_host_tailscale.c
   src/host/tr_host_http.c
   src/host/tr_tailscale_proxy_peer.c

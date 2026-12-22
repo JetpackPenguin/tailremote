@@ -104,6 +104,14 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tailhttp_send_error(conn, 403, "Open TailRemote from another tailnet device", NULL, false);
         return;
     }
+    pthread_mutex_lock(&host->mu);
+    bool session_locked = host->session_locked;
+    pthread_mutex_unlock(&host->mu);
+    if (session_locked) {
+        tailhttp_send_error(conn, 409, "The host is locked. Unlock it on the host, then reconnect.",
+                            "session-locked", false);
+        return;
+    }
     tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
     if (!tr_jv_is_obj(body)) {
         tr_json_free(body);
@@ -429,13 +437,14 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     int displaced_count = 0;
     pthread_mutex_lock(&host->mu);
     stopping_now = host->stopping;
+    session_locked = host->session_locked;
     release_pending_offer_locked(host, offer_id, &offer_invalidated, &offer_replaced);
     if (is_direct_req &&
         ((!host->cfg.direct_mode && !host->direct_http) ||
          host->direct_auth_gen != offer_direct_gen)) {
         direct_revoked = true;
     }
-    if (!stopping_now && !direct_revoked && !offer_invalidated && !offer_replaced) {
+    if (!stopping_now && !session_locked && !direct_revoked && !offer_invalidated && !offer_replaced) {
         if (s->client_id[0]) {
             for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
                 tr_session_t *existing = host->sessions[i];
@@ -477,6 +486,9 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         tr_host_teardown_session_resources(s);
         if (direct_revoked) {
             tailhttp_send_error(conn, 401, "Direct Network token revoked", NULL, false);
+        } else if (session_locked) {
+            tailhttp_send_error(conn, 409, "The host is locked. Unlock it on the host, then reconnect.",
+                                "session-locked", false);
         } else if (offer_invalidated) {
             tailhttp_send_error(conn, 409, "The other desktop is controlling this one.",
                                 "reverse-control", false);
