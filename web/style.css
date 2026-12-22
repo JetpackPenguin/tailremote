@@ -272,8 +272,10 @@ body.view-mode {
 .authForm[hidden] {
   display: none;
 }
-.connectionCard:has(.authForm:not([hidden])) { box-sizing: border-box; width: min(380px, 100%); min-width: 0; padding: 24px 20px; }
-.connectionCard:has(.authForm:not([hidden])) .connectionBadge { display: none; }
+.connectionCard:has(.authForm:not([hidden])) { box-sizing: border-box; width: min(380px, 100%); min-width: 0; padding: 26px 20px 24px; }
+.connectionCard:has(.authForm:not([hidden])) .connectionBadge,
+.connectionCard:has(.authForm:not([hidden])) .connectionBrand span { display: none; }
+.connectionCard:has(.authForm:not([hidden])) .connectionBrand img { width: 40px; height: 40px; border-radius: 10px; }
 .authCode { display: flex; justify-content: center; gap: 6px; }
 .authCode input {
   box-sizing: border-box;
@@ -304,21 +306,6 @@ body.view-mode {
 @media (prefers-reduced-motion: reduce) {
   .authCode input { transition: none; }
   .authForm.invalid .authCode { animation: none; }
-}
-#authSubmit {
-  min-height: 44px;
-  background: #2563eb;
-  border-color: #3b82f6;
-  color: #ffffff;
-  padding: 8px 20px;
-  font-size: 13.5px;
-  font-weight: 600;
-  border-radius: 999px;
-}
-#authSubmit:disabled { opacity: 0.45; cursor: default; }
-#authSubmit:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #60a5fa;
 }
 .authError {
   margin: 0;

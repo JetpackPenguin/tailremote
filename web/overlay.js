@@ -672,9 +672,8 @@ export function initOverlay({
   let authPending = false;
   let authComposing = false;
   let legacyToken = '';
-  const authReady = () => {
-    $('authSubmit').disabled = authPending || (!legacyToken && !authCells.every(cell => cell.value));
-  };
+  const authReady = () => authForm.classList.toggle('pending', authPending);
+  const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
   const editAuth = () => {
     legacyToken = '';
     authForm.classList.remove('invalid');
@@ -692,7 +691,7 @@ export function initOverlay({
     if (!chars.length) authCells[index].value = '';
     authCells[Math.min(index + chars.length, 5)].focus();
     authReady();
-    if (!$('authSubmit').disabled) authForm.requestSubmit();
+    if (canSubmitAuth()) authForm.requestSubmit();
   };
   authCells.forEach((cell, index) => {
     cell.onfocus = () => cell.select();

@@ -120,7 +120,7 @@ def run_auth_checks(ws_url, url, handler):
 
     try:
         open_auth()
-        assert js("document.querySelectorAll('.authCode input').length === 6 && document.getElementById('authSubmit').disabled")
+        assert js("document.querySelectorAll('.authCode input').length === 6 && !document.getElementById('authSubmit')")
         screen('desktop-dark-empty')
         type_text('ab')
         assert js("document.getElementById('authToken').value === 'A' && document.getElementById('authDigit2').value === 'B' && document.activeElement.id === 'authDigit3'")
@@ -135,7 +135,7 @@ def run_auth_checks(ws_url, url, handler):
         key('ArrowLeft')
         key('ArrowRight')
         type_text('cdef')
-        wait("document.getElementById('authSubmit').disabled")
+        wait("document.getElementById('authForm').classList.contains('pending')")
         screen('desktop-dark-full')
         type_text('g')
         assert js("document.getElementById('authDigit6').value === 'G'")
@@ -168,7 +168,7 @@ def run_auth_checks(ws_url, url, handler):
         open_auth()
         paste('xxxxxx')
         wait("!document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
-        assert js("[...document.querySelectorAll('.authCode input')].every(c => c.getAttribute('aria-invalid') === 'true' && !c.value) && document.getElementById('authSubmit').disabled && document.activeElement.id === 'authToken'")
+        assert js("[...document.querySelectorAll('.authCode input')].every(c => c.getAttribute('aria-invalid') === 'true' && !c.value) && !document.getElementById('authForm').classList.contains('pending') && document.activeElement.id === 'authToken'")
         cdp.call('Emulation.setEmulatedMedia', {'features': [
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
         ]}, session_id=session)
@@ -184,7 +184,7 @@ def run_auth_checks(ws_url, url, handler):
         open_auth()
         paste('f' * 64)
         wait("!document.getElementById('authError').hidden")
-        assert js("document.getElementById('authSubmit').disabled && [...document.querySelectorAll('.authCode input')].every(c => !c.value)")
+        assert js("!document.getElementById('authForm').classList.contains('pending') && [...document.querySelectorAll('.authCode input')].every(c => !c.value)")
         before = len(handler.auth_requests)
         type_text('ABCDEF')
         wait("document.getElementById('authForm').hidden")
