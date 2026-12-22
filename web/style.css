@@ -291,7 +291,7 @@ body.view-mode {
   font-variant-numeric: tabular-nums;
   text-align: center;
   outline: none;
-  caret-color: #60a5fa;
+  caret-color: transparent;
   transition: transform 0.12s ease;
 }
 .authCode input:nth-child(4) { margin-left: 6px; }

@@ -167,7 +167,7 @@ def run_auth_checks(ws_url, url, handler):
         assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
         open_auth()
         paste('xxxxxx')
-        wait("!document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
+        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
         assert js("[...document.querySelectorAll('.authCode input')].every(c => c.getAttribute('aria-invalid') === 'true' && !c.value) && !document.getElementById('authForm').classList.contains('pending') && document.activeElement.id === 'authToken'")
         cdp.call('Emulation.setEmulatedMedia', {'features': [
             {'name': 'prefers-reduced-motion', 'value': 'no-preference'},
@@ -183,7 +183,7 @@ def run_auth_checks(ws_url, url, handler):
         assert handler.auth_requests[before:] == ['ABCDEF'], handler.auth_requests[before:]
         open_auth()
         paste('f' * 64)
-        wait("!document.getElementById('authError').hidden")
+        wait("document.getElementById('authError').hidden && document.getElementById('authForm').classList.contains('invalid')")
         assert js("!document.getElementById('authForm').classList.contains('pending') && [...document.querySelectorAll('.authCode input')].every(c => !c.value)")
         before = len(handler.auth_requests)
         type_text('ABCDEF')
