@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -173,9 +174,29 @@ static void extract_ips(const tr_jv_t *ips_arr, char *ipv4, size_t v4_cap, char 
     }
 }
 
+void tr_ts_status_free(tr_ts_status_t *status) {
+    if (!status) return;
+    free(status->peers);
+    memset(status, 0, sizeof(*status));
+}
+
+bool tr_ts_status_copy(tr_ts_status_t *out, const tr_ts_status_t *src) {
+    tr_ts_peer_t *peers = NULL;
+    if (src->peer_count) {
+        peers = calloc(src->peer_count, sizeof(*peers));
+        if (!peers) return false;
+        memcpy(peers, src->peers, src->peer_count * sizeof(*peers));
+    }
+    tr_ts_status_t copy = *src;
+    copy.peers = peers;
+    tr_ts_status_free(out);
+    *out = copy;
+    return true;
+}
+
 TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_t *out, uint16_t https_port) {
     if (!out) return -1;
-    memset(out, 0, sizeof(*out));
+    tr_ts_status_free(out);
     if (https_port == 0) https_port = TR_TS_DEFAULT_HTTPS_PORT;
     if (!ts_bin || !ts_bin[0]) {
         snprintf(out->error, sizeof(out->error), "tailscale CLI not found");
@@ -185,7 +206,7 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
     const char *argv[] = { ts_bin, "status", "--json", NULL };
     char *raw = NULL;
     size_t raw_len = 0;
-    int rc = run_cmd_capture(argv, false, &raw, &raw_len, 2 * 1024 * 1024);
+    int rc = run_cmd_capture(argv, false, &raw, &raw_len, 16 * 1024 * 1024);
     if (rc != 0 || !raw || raw_len == 0) {
         snprintf(out->error, sizeof(out->error),
                  rc == 127 ? "tailscale CLI not found" : "tailscale is not running");
@@ -227,8 +248,15 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
     }
 
     const tr_jv_t *peers = tr_jv_get(root, "Peer");
-    if (tr_jv_is_obj(peers)) {
-        for (size_t i = 0; i < peers->u.obj.count && out->peer_count < TR_TS_MAX_PEERS; ++i) {
+    if (tr_jv_is_obj(peers) && peers->u.obj.count) {
+        out->peers = calloc(peers->u.obj.count, sizeof(*out->peers));
+        if (!out->peers) {
+            out->running = false;
+            snprintf(out->error, sizeof(out->error), "Failed to allocate Tailscale peers");
+            tr_json_free(root);
+            return -1;
+        }
+        for (size_t i = 0; i < peers->u.obj.count; ++i) {
             const tr_jv_t *p = peers->u.obj.pairs[i].val;
             if (!tr_jv_is_obj(p)) continue;
             tr_ts_peer_t *dst = &out->peers[out->peer_count];
@@ -252,6 +280,15 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
             snprintf(dst->last_seen, sizeof(dst->last_seen), "%s",
                      tr_jv_str(tr_jv_get(p, "LastSeen"), ""));
             dst->last_seen_epoch = tr_parse_rfc3339_utc(dst->last_seen);
+            static const char suffix[] = ".mullvad.ts.net";
+            size_t dns_len = strlen(dst->dns);
+            dst->mullvad_exit_node = dns_len >= sizeof(suffix) - 1 &&
+                strcasecmp(dst->dns + dns_len - (sizeof(suffix) - 1), suffix) == 0;
+            const tr_jv_t *tags = tr_jv_get(p, "Tags");
+            for (size_t t = 0; t < tr_jv_len(tags); ++t) {
+                if (strcmp(tr_jv_str(tr_jv_at(tags, t), ""), "tag:mullvad-exit-node") == 0)
+                    dst->mullvad_exit_node = true;
+            }
             dst->online = tr_jv_bool(tr_jv_get(p, "Online"), false);
             out->peer_count++;
         }

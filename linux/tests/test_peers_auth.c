@@ -96,6 +96,7 @@ void tr_host_handle_upload(tr_host_t *h, tailhttp_conn_t *c, const tailhttp_req_
 
 typedef struct {
     int status;
+    int discovery_complete;
     char body[4096];
 } http_reply_t;
 
@@ -131,6 +132,8 @@ static http_reply_t send_http(uint16_t port, const char *raw_req) {
     buf[total] = '\0';
     close(fd);
 
+    rep.discovery_complete = strstr(buf, "X-Discovery-Complete: 1\r\n") ? 1 :
+                             strstr(buf, "X-Discovery-Complete: 0\r\n") ? 0 : -1;
     char *sp = strchr(buf, ' ');
     if (sp) rep.status = atoi(sp + 1);
     char *sep = strstr(buf, "\r\n\r\n");
@@ -189,6 +192,7 @@ static void *concurrent_peers(void *arg) {
 }
 
 int main(void) {
+    alarm(20);
     char tmpl[] = "/tmp/tr-peers-auth-XXXXXX";
     char *dir = mkdtemp(tmpl);
     assert(dir != NULL);
@@ -218,12 +222,24 @@ int main(void) {
     snprintf(host->direct_token, sizeof(host->direct_token), "A3K9M7");
     host->ts.running = true;
     snprintf(host->ts.url, sizeof(host->ts.url), "https://linux.ts.net:7443");
-    host->ts.peer_count = 1;
-    snprintf(host->ts.peers[0].id, sizeof(host->ts.peers[0].id), "peer-1");
-    snprintf(host->ts.peers[0].hostname, sizeof(host->ts.peers[0].hostname), "Studio");
-    snprintf(host->ts.peers[0].dns, sizeof(host->ts.peers[0].dns), "studio.ts.net");
-    snprintf(host->ts.peers[0].os, sizeof(host->ts.peers[0].os), "macOS");
-    host->ts.peers[0].online = false;
+    host->ts.peers = calloc(601, sizeof(*host->ts.peers));
+    assert(host->ts.peers != NULL);
+    host->ts.peer_count = 601;
+    for (size_t i = 0; i < host->ts.peer_count; ++i) {
+        host->ts.peers[i].online = true;
+        host->ts.peers[i].mullvad_exit_node = true;
+        snprintf(host->ts.peers[i].os, sizeof(host->ts.peers[i].os), "linux");
+        snprintf(host->ts.peers[i].dns, sizeof(host->ts.peers[i].dns), "exit%zu.mullvad.ts.net", i);
+    }
+    host->ts.peers[254].mullvad_exit_node = false;
+    host->ts.peers[255].mullvad_exit_node = false;
+    host->ts.peers[580].mullvad_exit_node = false;
+    snprintf(host->ts.peers[580].os, sizeof(host->ts.peers[580].os), "ios");
+    snprintf(host->ts.peers[254].id, sizeof(host->ts.peers[254].id), "peer-1");
+    snprintf(host->ts.peers[254].hostname, sizeof(host->ts.peers[254].hostname), "Studio");
+    snprintf(host->ts.peers[254].dns, sizeof(host->ts.peers[254].dns), "studio.ts.net");
+    snprintf(host->ts.peers[254].os, sizeof(host->ts.peers[254].os), "macOS");
+    host->ts.peers[254].online = false;
 
     int slow = socket(AF_INET, SOCK_STREAM, 0);
     assert(slow >= 0);
@@ -235,11 +251,10 @@ int main(void) {
     assert(listen(slow, 16) == 0);
     pthread_t slow_thread;
     assert(pthread_create(&slow_thread, NULL, slow_tls_peer, &slow) == 0);
-    host->ts.peer_count = 2;
-    snprintf(host->ts.peers[1].id, sizeof(host->ts.peers[1].id), "slow-peer");
-    snprintf(host->ts.peers[1].dns, sizeof(host->ts.peers[1].dns), "127.0.0.1");
-    snprintf(host->ts.peers[1].os, sizeof(host->ts.peers[1].os), "linux");
-    host->ts.peers[1].online = true;
+    snprintf(host->ts.peers[255].id, sizeof(host->ts.peers[255].id), "slow-peer");
+    snprintf(host->ts.peers[255].dns, sizeof(host->ts.peers[255].dns), "127.0.0.1");
+    snprintf(host->ts.peers[255].os, sizeof(host->ts.peers[255].os), "linux");
+    host->ts.peers[255].online = true;
 
     assert(tr_host_start_http(host) == 0);
     uint16_t main_port = tailhttp_port(host->http);
@@ -259,7 +274,7 @@ int main(void) {
              "X-TailRemote-Local: %s\r\n"
              "Connection: close\r\n\r\n",
              (unsigned)main_port, host->local_key);
-    snprintf(host->ts.peers[0].last_seen, sizeof(host->ts.peers[0].last_seen), "first");
+    snprintf(host->ts.peers[254].last_seen, sizeof(host->ts.peers[254].last_seen), "first");
     peer_call_t first = {main_port, req, "first"};
     peer_call_t call = {main_port, req, "second"};
     pthread_t callers[8];
@@ -267,7 +282,7 @@ int main(void) {
     assert(pthread_create(&callers[0], NULL, concurrent_peers, &first) == 0);
     while (atomic_load(&probe_count) == 0) usleep(1000);
     pthread_mutex_lock(&host->mu);
-    snprintf(host->ts.peers[0].last_seen, sizeof(host->ts.peers[0].last_seen), "second");
+    snprintf(host->ts.peers[254].last_seen, sizeof(host->ts.peers[254].last_seen), "second");
     pthread_mutex_unlock(&host->mu);
     for (size_t i = 1; i < 8; ++i)
         assert(pthread_create(&callers[i], NULL, concurrent_peers, &call) == 0);
@@ -278,6 +293,7 @@ int main(void) {
     double warm_start = precise_ms();
     http_reply_t r = send_http(main_port, req);
     assert(r.status == 200);
+    assert(r.discovery_complete == 1);
     assert_peer_row_json(r.body);
 
     double warm_ms = precise_ms() - warm_start;
@@ -381,16 +397,43 @@ int main(void) {
              "{\"enabled\":false}");
     assert(send_http(main_port, req).status == 403);
 
-    assert(send_http(main_port, manual).status == 200);
+    tr_host_peers_stop(host);
+    for (size_t i = 0; i < host->ts.peer_count; ++i) {
+        if (i == 254) continue;
+        tr_ts_peer_t *peer = &host->ts.peers[i];
+        peer->mullvad_exit_node = false;
+        snprintf(peer->os, sizeof(peer->os), "linux");
+        snprintf(peer->dns, sizeof(peer->dns), "127.0.0.1");
+    }
+    double large_start = precise_ms();
+    r = send_http(main_port, manual);
+    double large_ms = precise_ms() - large_start;
+    assert(r.status == 200);
+    assert_peer_row_json(r.body);
+    assert(r.discovery_complete == 0);
+    assert(large_ms < 1000);
+    peer_call_t pending = {main_port, manual, "second"};
+    pthread_t pending_thread;
+    assert(pthread_create(&pending_thread, NULL, concurrent_peers, &pending) == 0);
+    usleep(20000);
     uint64_t stop_start = tr_host_now_ms();
+    pthread_mutex_lock(&host->mu);
+    host->stopping = true;
+    pthread_mutex_unlock(&host->mu);
+    tr_host_peers_cancel(host);
     tailhttp_stop(host->direct_http);
     tailhttp_destroy(host->direct_http);
     tailhttp_stop(host->http);
     tailhttp_destroy(host->http);
     tr_host_peers_stop(host);
-    assert(tr_host_now_ms() - stop_start < 1000);
+    pthread_join(pending_thread, NULL);
+    uint64_t stop_ms = tr_host_now_ms() - stop_start;
+    assert(stop_ms < 250);
+    printf("large sweep: first response=%.3f ms, in-flight request and probe shutdown=%llu ms\n",
+           large_ms, (unsigned long long)stop_ms);
     pthread_mutex_destroy(&host->direct_ctrl_mu);
     pthread_mutex_destroy(&host->mu);
+    tr_ts_status_free(&host->ts);
     free(host);
     shutdown(slow, SHUT_RDWR);
     close(slow);

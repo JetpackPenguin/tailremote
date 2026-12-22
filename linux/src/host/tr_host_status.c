@@ -160,7 +160,8 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         if (host->omarchy.surface[0]) tr_jb_kv_str(&jb, "surface", host->omarchy.surface);
         tr_jb_obj_end(&jb);
     }
-    tr_ts_status_t ts_snap = host->ts;
+    tr_ts_status_t ts_snap = {0};
+    (void)tr_ts_status_copy(&ts_snap, &host->ts);
     pthread_mutex_unlock(&host->mu);
 
     tr_lan_iface_t lans[16];
@@ -256,6 +257,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
 
     tr_jb_obj_end(&jb);
+    tr_ts_status_free(&ts_snap);
     return tr_jb_take(&jb, out_len);
 }
 
@@ -528,23 +530,23 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
             tr_wol_online_peer_t online_peers[TR_WOL_MAX_CACHED_PEERS];
             size_t online_n = 0;
             if (needs_relay) {
-                tr_ts_status_t fresh_ts;
+                tr_ts_status_t fresh_ts = {0};
                 if (tr_tailscale_query(&fresh_ts, https_port) == 0) {
                     pthread_mutex_lock(&host->mu);
-                    host->ts = fresh_ts;
+                    (void)tr_ts_status_copy(&host->ts, &fresh_ts);
                     pthread_mutex_unlock(&host->mu);
                 } else {
                     pthread_mutex_lock(&host->mu);
-                    fresh_ts = host->ts;
+                    (void)tr_ts_status_copy(&fresh_ts, &host->ts);
                     pthread_mutex_unlock(&host->mu);
                 }
-                const char *ids[TR_TS_MAX_PEERS];
-                const char *names[TR_TS_MAX_PEERS];
-                const char *dns_list[TR_TS_MAX_PEERS];
+                const char *ids[TR_DISCOVERY_MAX_PEERS];
+                const char *names[TR_DISCOVERY_MAX_PEERS];
+                const char *dns_list[TR_DISCOVERY_MAX_PEERS];
                 size_t cand_n = 0;
-                for (size_t i = 0; i < fresh_ts.peer_count && cand_n < TR_TS_MAX_PEERS; ++i) {
+                for (size_t i = 0; i < fresh_ts.peer_count && cand_n < TR_DISCOVERY_MAX_PEERS; ++i) {
                     const tr_ts_peer_t *tp = &fresh_ts.peers[i];
-                    if (!tp->online || !tp->dns[0]) continue;
+                    if (tp->mullvad_exit_node || !tp->online || !tp->dns[0]) continue;
                     if (tp->os[0] && (strcasecmp(tp->os, "ios") == 0 || strcasecmp(tp->os, "android") == 0)) {
                         continue;
                     }
@@ -562,6 +564,7 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                                                                   probe_deadline,
                                                                   online_peers, TR_WOL_MAX_CACHED_PEERS);
                 }
+                tr_ts_status_free(&fresh_ts);
             }
             tr_wol_wake_interfaces_deadline(target_ifaces, target_n, bcast_in[0] ? bcast_in : NULL,
                                             online_peers, online_n, hostname, lans, lan_n,

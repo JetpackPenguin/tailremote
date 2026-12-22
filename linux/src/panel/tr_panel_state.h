@@ -81,7 +81,7 @@ typedef struct {
     bool has_ai_cli;
     char ai_cli_name[32];
 
-    tr_panel_peer_t peers[TR_TS_MAX_PEERS];
+    tr_panel_peer_t peers[TR_DISCOVERY_MAX_PEERS];
     size_t peer_count;
     bool peers_scanning;
     char incoming_ips[16][64];

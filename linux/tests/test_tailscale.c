@@ -31,6 +31,59 @@ static int write_script(const char *dir, const char *name, const char *body, cha
     return chmod(out_path, 0700);
 }
 
+static int test_large_tailnet(const char *dir) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/ts_large.sh", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    CHECK(fputs("#!/bin/sh\ncat <<'EOF'\n{\"BackendState\":\"Running\",\"Peer\":{", f) >= 0);
+    char padding[4097];
+    memset(padding, 'x', sizeof(padding) - 1);
+    padding[sizeof(padding) - 1] = '\0';
+    for (int i = 0; i < 600; ++i) {
+        bool desktop = i == 254;
+        bool mobile = i == 580;
+        const char *domain = (desktop || mobile || i % 2) ? "tailnet.ts.net" : "mullvad.ts.net";
+        CHECK(fprintf(f,
+            "%s\"peer%d\":{\"ID\":\"p%d\",\"HostName\":\"peer%d\","
+            "\"DNSName\":\"peer%d.%s.\",\"OS\":\"%s\",\"Online\":true,"
+            "\"TailscaleIPs\":[\"100.64.%d.%d\",\"fd7a:115c:a1e0::%x\"],"
+            "\"Tags\":[%s],\"CurAddr\":\"%s\",\"Relay\":\"fra\",\"Padding\":\"%s\"}",
+            i ? "," : "", i, i, i, i, domain, mobile ? "ios" : "linux",
+            i / 256, i % 256, i + 1,
+            (!desktop && !mobile && i % 2) ? "\"tag:mullvad-exit-node\"" : "",
+            desktop ? "192.168.1.5:41641" : "", padding) > 0);
+    }
+    CHECK(fputs("}}\nEOF\n", f) >= 0);
+    CHECK(ftell(f) > 2 * 1024 * 1024);
+    CHECK(fclose(f) == 0);
+    CHECK(chmod(path, 0700) == 0);
+    tr_ts_status_t st = {0}, snapshot = {0};
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
+    CHECK(st.peer_count == 600);
+    CHECK(strcmp(st.peers[254].id, "p254") == 0);
+    CHECK(!st.peers[254].mullvad_exit_node);
+    CHECK(strcmp(st.peers[580].os, "ios") == 0);
+    CHECK(!st.peers[580].mullvad_exit_node);
+    for (size_t i = 0; i < st.peer_count; ++i)
+        CHECK(st.peers[i].mullvad_exit_node == (i != 254 && i != 580));
+    char network_path[96];
+    CHECK(tr_tailscale_peer_network_path(&st, "100.64.0.254", network_path, sizeof(network_path)));
+    CHECK(strcmp(network_path, "direct") == 0);
+    CHECK(tr_tailscale_peer_network_path(&st, "100.64.2.68", network_path, sizeof(network_path)));
+    CHECK(strcmp(network_path, "relay:fra") == 0);
+    CHECK(tr_ts_status_copy(&snapshot, &st));
+    CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
+    tr_ts_status_free(&st);
+    CHECK(tr_tailscale_peer_network_path(&snapshot, "fd7a:115c:a1e0::245", network_path, sizeof(network_path)));
+    CHECK(strcmp(network_path, "relay:fra") == 0);
+    tr_ts_status_free(&snapshot);
+    tr_ts_status_free(&snapshot);
+    CHECK(st.peers == NULL && st.peer_count == 0);
+    unlink(path);
+    return 0;
+}
+
 int main(void) {
     char tmpdir[] = "/tmp/tr-tailscale-test-XXXXXX";
     if (!mkdtemp(tmpdir)) {
@@ -38,6 +91,7 @@ int main(void) {
         return 1;
     }
 
+    CHECK(test_large_tailnet(tmpdir) == 0);
     char path[512];
 
     /* 1. Valid status JSON on stdout + version warning on stderr, exit 0 */
@@ -66,7 +120,7 @@ int main(void) {
         "}\n"
         "EOF\n";
     CHECK(write_script(tmpdir, "ts_ok_warn.sh", ok_warn_script, path, sizeof(path)) == 0);
-    tr_ts_status_t st;
+    tr_ts_status_t st = {0};
     CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == 0);
     CHECK(st.available);
     CHECK(st.running);
@@ -128,6 +182,7 @@ int main(void) {
     CHECK(tr_tailscale_serve_start_with_bin(path, 7442, 7443, err, sizeof(err)) == 0);
     unlink(path);
 
+    tr_ts_status_free(&st);
     rmdir(tmpdir);
 
     puts("test_tailscale: all checks passed");

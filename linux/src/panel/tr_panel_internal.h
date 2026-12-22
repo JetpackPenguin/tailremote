@@ -103,7 +103,7 @@ typedef struct {
     bool probe_thread_active;
     bool probe_done;
     bool probe_has_result;
-    tr_panel_peer_t probe_result[TR_TS_MAX_PEERS];
+    tr_panel_peer_t probe_result[TR_DISCOVERY_MAX_PEERS];
     size_t probe_result_count;
     int64_t next_probe_ms;
 

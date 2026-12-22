@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define TR_TS_MAX_PEERS 64
+#define TR_DISCOVERY_MAX_PEERS 64
 #define TR_TS_DEFAULT_HTTPS_PORT 7443
 
 typedef struct {
@@ -23,6 +23,7 @@ typedef struct {
     char last_seen[64];
     int64_t last_seen_epoch;
     bool online;
+    bool mullvad_exit_node;
 } tr_ts_peer_t;
 
 typedef struct {
@@ -36,11 +37,15 @@ typedef struct {
     char authority[280];    /* "<dns>:7443" */
     char url[300];          /* "https://<dns>:7443" */
     char error[256];
-    tr_ts_peer_t peers[TR_TS_MAX_PEERS];
+    tr_ts_peer_t *peers;
     size_t peer_count;
 } tr_ts_status_t;
 
 bool tr_tailscale_is_installed(void);
+
+/* Status objects must be zero-initialized. Free owned peers after use. */
+void tr_ts_status_free(tr_ts_status_t *status);
+bool tr_ts_status_copy(tr_ts_status_t *out, const tr_ts_status_t *src);
 
 /* Query `tailscale status --json` and populate *out. Returns 0 if running, -1 otherwise. */
 int tr_tailscale_query(tr_ts_status_t *out, uint16_t https_port);

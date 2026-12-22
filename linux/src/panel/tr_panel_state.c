@@ -572,7 +572,7 @@ void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool 
         if (st->peer_count == 0) populate_mock_peers(st);
     } else if (!st->host_running || !st->hostname[0] || !st->url[0]) {
         /* Query live Tailscale status for fallback URL/hostname */
-        tr_ts_status_t ts;
+        tr_ts_status_t ts = {0};
         if (tr_tailscale_query(&ts, TR_TS_DEFAULT_HTTPS_PORT) == 0) {
             if (!st->hostname[0] && ts.hostname[0]) {
                 snprintf(st->hostname, sizeof(st->hostname), "%s", ts.hostname);
@@ -583,6 +583,7 @@ void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool 
         } else if (!st->network_error[0] && ts.error[0]) {
             snprintf(st->network_error, sizeof(st->network_error), "%s", ts.error);
         }
+        tr_ts_status_free(&ts);
     }
 
     tr_panel_init_state_defaults(st);
@@ -632,7 +633,7 @@ void tr_panel_merge_live_state(tr_panel_state_t *dst, const tr_panel_state_t *sr
     }
 
     if (dst->peer_count == 0 && src->peer_count > 0) {
-        size_t n = src->peer_count <= TR_TS_MAX_PEERS ? src->peer_count : TR_TS_MAX_PEERS;
+        size_t n = src->peer_count <= TR_DISCOVERY_MAX_PEERS ? src->peer_count : TR_DISCOVERY_MAX_PEERS;
         memcpy(dst->peers, src->peers, n * sizeof(dst->peers[0]));
         dst->peer_count = n;
     }
