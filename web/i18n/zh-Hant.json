@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "變更主機 Mac 顯示器的解析度",
   "mode.restore": "恢復預設",
   "mode.useVirtual": "改用虛擬顯示器",
+  "mode.noPhysicalMonitor": "未偵測到實體顯示器。請新增虛擬顯示器以符合此螢幕。",
   "mode.hostResolution": "主機解析度",
   "transfer.uploadFailed": "上傳失敗。",
   "transfer.networkError": "上傳時發生網路錯誤。",

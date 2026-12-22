@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "Cambiar la resolución del monitor del Mac remoto",
   "mode.restore": "Restaurar",
   "mode.useVirtual": "Usar pantalla virtual",
+  "mode.noPhysicalMonitor": "No se ha detectado ningún monitor. Añade una pantalla virtual para usar el tamaño de esta pantalla.",
   "mode.hostResolution": "Resolución del host",
   "transfer.uploadFailed": "Error al subir.",
   "transfer.networkError": "Error de red durante la subida.",

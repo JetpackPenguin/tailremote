@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "Alterar a resolução do monitor do Mac",
   "mode.restore": "Restaurar",
   "mode.useVirtual": "Usar uma tela virtual",
+  "mode.noPhysicalMonitor": "Nenhum monitor detectado. Adicione uma tela virtual para usar o tamanho desta tela.",
   "mode.hostResolution": "Resolução do host",
   "transfer.uploadFailed": "Falha no envio.",
   "transfer.networkError": "Erro de rede durante o envio.",

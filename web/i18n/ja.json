@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "ホスト Mac のモニター解像度を変更",
   "mode.restore": "元に戻す",
   "mode.useVirtual": "仮想ディスプレイを使用",
+  "mode.noPhysicalMonitor": "モニターが接続されていません。この画面に合わせるには仮想ディスプレイを追加してください。",
   "mode.hostResolution": "ホスト解像度",
   "transfer.uploadFailed": "アップロードに失敗しました。",
   "transfer.networkError": "アップロード中にネットワークエラーが発生しました。",

@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "修改主机 Mac 的显示器分辨率",
   "mode.restore": "恢复默认",
   "mode.useVirtual": "改用虚拟显示器",
+  "mode.noPhysicalMonitor": "未检测到实体显示器。请添加虚拟显示器以匹配此屏幕。",
   "mode.hostResolution": "主机分辨率",
   "transfer.uploadFailed": "上传失败。",
   "transfer.networkError": "上传时发生网络错误。",

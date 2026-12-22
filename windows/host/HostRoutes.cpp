@@ -551,6 +551,12 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 int scale = hiDPI ? 2 : 1;
                 std::string modeErr;
                 ok = modes::change(*d, reqW * scale, reqH * scale, &modeErr);
+                if (!ok && modeErr == modes::kNoPhysicalMonitor) {
+                    auto error = MutJsonDoc::object();
+                    error.root().set("error", "No physical monitor detected. Add a virtual display to match this screen.")
+                                .set("code", modes::kNoPhysicalMonitor);
+                    return reply(res, error, 400);
+                }
                 if (!ok && !modeErr.empty()) return replyError(res, modeErr, 400);
             }
         }

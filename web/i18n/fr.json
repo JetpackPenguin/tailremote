@@ -113,6 +113,7 @@
   "mode.matchPhysicalTitle": "Modifier la résolution de l’écran du Mac hôte",
   "mode.restore": "Rétablir",
   "mode.useVirtual": "Utiliser un écran virtuel",
+  "mode.noPhysicalMonitor": "Aucun moniteur détecté. Ajoutez un écran virtuel pour utiliser la taille de cet écran.",
   "mode.hostResolution": "Résolution de l’hôte",
   "transfer.uploadFailed": "Échec de l’envoi.",
   "transfer.networkError": "Erreur réseau lors de l’envoi.",

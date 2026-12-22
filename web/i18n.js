@@ -1,4 +1,4 @@
-export const I18N_VERSION = '4acc6f2e7959';
+export const I18N_VERSION = 'bc8cff762321';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -132,6 +132,7 @@ const EN_DICT = {
   "mode.matchPhysicalTitle": "Change the resolution on the host Mac’s monitor",
   "mode.restore": "Restore",
   "mode.useVirtual": "Use a virtual display",
+  "mode.noPhysicalMonitor": "No physical monitor detected. Add a virtual display to match this screen.",
   "mode.hostResolution": "Host resolution",
   "transfer.uploadFailed": "Upload failed.",
   "transfer.networkError": "Network error during upload.",
@@ -430,6 +431,7 @@ export function initLanguage() {
 }
 
 export function localizeError(raw, code, status) {
+  if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
     return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
   }
@@ -440,6 +442,9 @@ export function localizeError(raw, code, status) {
     return t('conn.sessionLocked');
   }
   const msg = typeof raw === 'string' ? raw.trim() : '';
+  if (/^could not identify physical monitor\.?$/i.test(msg)) {
+    return t('mode.noPhysicalMonitor');
+  }
   if (!msg) return status ? 'Request failed. Please try again.' : 'File upload failed.';
   if (/\bsha-?256\b/i.test(msg) || /\b[0-9a-f]{64}\b/i.test(msg)) {
     return 'Could not verify the downloaded file. Please try again.';
