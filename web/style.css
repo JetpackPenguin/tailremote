@@ -272,7 +272,7 @@ body.view-mode {
 .authForm[hidden] {
   display: none;
 }
-.connectionCard:has(.authForm:not([hidden])) { box-sizing: border-box; width: min(380px, 100%); min-width: 0; padding: 26px 20px 24px; }
+.connectionCard:has(.authForm:not([hidden])) { box-sizing: border-box; width: min(380px, 100%); min-width: 0; padding: 26px 20px 24px; transform: translate3d(0, var(--auth-lift, 0px), 0); }
 .connectionCard:has(.authForm:not([hidden])) .connectionBadge,
 .connectionCard:has(.authForm:not([hidden])) .connectionBrand span { display: none; }
 .connectionCard:has(.authForm:not([hidden])) .connectionBrand img { width: 40px; height: 40px; border-radius: 10px; }

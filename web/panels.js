@@ -515,6 +515,25 @@ export function installPanels({
 
 export function initConnectionAuth({ showConnection, getHost, load }) {
   const authForm = $('authForm');
+  const connection = $('connection');
+  const syncAuthViewport = () => {
+    const vv = window.visualViewport;
+    if (!vv || connection.hidden || (authForm.hidden && $('unlockForm').hidden)) {
+      connection.style.removeProperty('--auth-lift');
+      return;
+    }
+    const card = connection.querySelector('.connectionCard').getBoundingClientRect();
+    const currentLift = parseFloat(connection.style.getPropertyValue('--auth-lift')) || 0;
+    const top = vv.offsetTop + Math.max(8, (vv.height - card.height) / 2);
+    const lift = top - card.top + currentLift;
+    connection.style.setProperty('--auth-lift', lift + 'px');
+  };
+  window.addEventListener('resize', syncAuthViewport);
+  window.visualViewport?.addEventListener('resize', syncAuthViewport);
+  window.visualViewport?.addEventListener('scroll', syncAuthViewport);
+  new MutationObserver(syncAuthViewport).observe(connection, {
+    attributes: true, attributeFilter: ['hidden'], subtree: true,
+  });
   const authCells = [...authForm.querySelectorAll('.authCode input')];
   let authPending = false;
   let authComposing = false;
