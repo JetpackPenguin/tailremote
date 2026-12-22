@@ -49,7 +49,6 @@ typedef struct {
     int32_t pos_x, pos_y;
     char mapping_id[128];
     tr_display_t display;
-    struct ei_device *eis_device;
 } tr_portal_stream_t;
 
 typedef struct {
@@ -67,6 +66,7 @@ struct tr_portal_session {
     atomic_bool open;
     bool is_virtual;
     bool uses_mutter;
+    bool uses_kde;
     bool revoked;
     bool closed_notified;
     char session_handle[256];
@@ -77,6 +77,7 @@ struct tr_portal_session {
     int32_t stream_x;
     int32_t stream_y;
     struct ei *eis;
+    struct tr_eis_absolute_device *eis_absolute_devices;
     struct ei_device *eis_devices[TR_EIS_DEVICE_COUNT];
     tr_xkb_t eis_xkb;
     uint64_t eis_keys[4];
@@ -132,5 +133,7 @@ bool tr_portal_eis_open(tr_portal_session_t *ps);
 void tr_portal_eis_close(tr_portal_session_t *ps);
 void tr_portal_eis_dispatch(tr_portal_session_t *ps);
 int tr_portal_eis_fd(tr_portal_session_t *ps);
+bool tr_portal_eis_pointer_motion_abs(tr_portal_session_t *ps, const tr_portal_stream_t *stream,
+                                      double x, double y);
 int tr_portal_eis_input(tr_portal_session_t *ps, const tr_portal_stream_t *stream, enum tr_portal_input op,
                         double x, double y, int32_t code, uint32_t state);

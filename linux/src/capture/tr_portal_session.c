@@ -394,12 +394,12 @@ static int portal_step_open_pw_remote(sd_bus *bus, const char *session_handle) {
     return dup_fd;
 }
 
-static bool portal_uses_mutter(sd_bus *bus) {
+static bool portal_name_has_owner(sd_bus *bus, const char *name) {
     sd_bus_message *reply = NULL;
     int owned = 0;
     int r = sd_bus_call_method(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                                "org.freedesktop.DBus", "NameHasOwner", NULL, &reply,
-                               "s", "org.gnome.Mutter.RemoteDesktop");
+                               "s", name);
     if (r >= 0) r = sd_bus_message_read(reply, "b", &owned);
     sd_bus_message_unref(reply);
     return r > 0 && owned;
@@ -425,6 +425,15 @@ static int on_portal_session_closed(sd_bus_message *m, void *userdata, sd_bus_er
 
 static uint64_t pack_stream_size(uint32_t w, uint32_t h) {
     return ((uint64_t)w << 32) | (uint64_t)h;
+}
+
+static bool kde_streams_support_eis(const tr_portal_stream_t *streams, size_t count) {
+    if (!streams || count == 0) return false;
+    if (count == 1) return true;
+    for (size_t i = 0; i < count; ++i) {
+        if (!streams[i].mapping_id[0] && !streams[i].has_pos) return false;
+    }
+    return true;
 }
 
 static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virtual_display) {
@@ -517,7 +526,8 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
     pthread_mutex_init(&ps->monitor_join_mu, NULL);
     atomic_init(&ps->open, true);
     ps->is_virtual = virtual_display;
-    ps->uses_mutter = portal_uses_mutter(bus);
+    ps->uses_mutter = portal_name_has_owner(bus, "org.gnome.Mutter.RemoteDesktop");
+    ps->uses_kde = portal_name_has_owner(bus, "org.freedesktop.impl.portal.desktop.kde");
     atomic_init(&ps->monitor_stop, false);
     ps->monitor_wake_fd = -1;
     snprintf(ps->session_handle, sizeof(ps->session_handle), "%s", session_handle);
@@ -548,7 +558,8 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
             tr_portal_session_unref(ps);
             return NULL;
         }
-    } else if (ps->uses_mutter) {
+    } else if (ps->uses_mutter ||
+               (ps->uses_kde && kde_streams_support_eis(ps->streams, ps->stream_count))) {
         (void)tr_portal_eis_open(ps);
     }
     tr_portal_monitor_start(ps);
