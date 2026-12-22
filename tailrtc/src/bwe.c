@@ -491,15 +491,25 @@ static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
         bwe->bw_state = TAILRTC_BW_OVERUSE;
     }
 
+    int isolated_overuse = (bwe->last_overuse_us == 0 || now_us - bwe->last_overuse_us >= 1000000LL);
+    if (bwe->bw_state == TAILRTC_BW_OVERUSE) {
+        if (bwe->last_overuse_us == 0 || now_us - bwe->last_overuse_us > 200000LL)
+            bwe->transient_overuse_since_us = now_us;
+        bwe->last_overuse_us = now_us;
+    }
+    if (bwe->bw_state == TAILRTC_BW_OVERUSE && bwe->qdelay_ms > 75.0 && !rate_mismatch &&
+        bwe->has_owd && wan_t < 1.0 && bwe->last_loss_rate < 0.05 &&
+        bwe->sent_bps > 0.0 && bwe->sent_bps < 0.70 * (double)bwe->delay_target_bps &&
+        bwe->acked_bps >= 0.50 * bwe->sent_bps &&
+        now_us - bwe->transient_overuse_since_us < (int64_t)(BWE_OVERUSE_TIME_MS * 1000.0)) {
+        bwe->bw_state = TAILRTC_BW_NORMAL;
+    }
     if (bwe->bw_state == TAILRTC_BW_OVERUSE) {
         bwe->bw_state = TAILRTC_BW_NORMAL;
         if (idle_alr) {
             bwe->last_rate_update_us = now_us;
             return;
         }
-        int isolated_overuse = (bwe->last_overuse_us == 0 ||
-                                (now_us - bwe->last_overuse_us) >= 1000000LL);
-        bwe->last_overuse_us = now_us;
         if (isolated_overuse && semi_idle) {
             bwe->last_rate_update_us = now_us;
             return;
