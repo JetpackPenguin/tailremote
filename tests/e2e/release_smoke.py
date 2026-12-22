@@ -6,7 +6,7 @@ using Headless Chrome over CDP (zero third-party Python dependencies):
 
   1. Page & Assets  - 0 JS console.error / pageerror and 0 HTTP >= 400 responses
   2. Video WebRTC   - inbound-rtp video framesDecoded >= 15,
-                      frameWidth >= min(1280, expected_pixel_width), and
+                      frameWidth >= min(1920, expected_pixel_width), and
                       /api/status displays has >= 1 display with positive dimensions
   3. Audio 440Hz    - inbound-rtp audio delta packets >= 20, bytes >= 1000,
                       energy > 0.001 (or audioLevel > 0.01), and Web Audio
@@ -258,7 +258,7 @@ class PageDiagnostics:
 # ---------------------------------------------------------------------------
 
 RELEASE_CHROME_FLAGS = [
-    "--window-size=1920,1080",
+    "--window-size=1920,1240",
     "--autoplay-policy=no-user-gesture-required",
     "--ignore-certificate-errors",
     "--disable-background-timer-throttling",

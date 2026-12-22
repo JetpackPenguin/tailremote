@@ -178,7 +178,7 @@ actor TailHTTPServer {
         if let startup { return try startup.get() }
         try await withCheckedThrowingContinuation { waiters.append($0) }
     }
-    func run(handler: @escaping Handler) async throws {
+    func run(onListening: @escaping @Sendable () async throws -> Void = {}, handler: @escaping Handler) async throws {
         do {
             let parameters = NWParameters.tcp
             parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
@@ -186,7 +186,7 @@ actor TailHTTPServer {
             let listener = try NWListener(using: parameters)
             self.listener = listener
             listener.stateUpdateHandler = { state in
-                Task { await self.changed(state) }
+                Task { await self.changed(state, onListening: onListening) }
             }
             listener.newConnectionHandler = { connection in
                 Task { await self.accept(connection, handler: handler) }
@@ -206,11 +206,19 @@ actor TailHTTPServer {
         for waiter in waiters { waiter.resume(with: result) }
         waiters.removeAll()
     }
-    private func changed(_ state: NWListener.State) {
+    private func changed(_ state: NWListener.State, onListening: @Sendable () async throws -> Void) async {
         switch state {
         case .ready:
             listeningPort = listener?.port?.rawValue
-            finishStartup(.success(()))
+            do {
+                try await onListening()
+                guard !stopping else { return }
+                finishStartup(.success(()))
+            } catch {
+                finishStartup(.failure(error))
+                listener?.cancel()
+                running?.resume(throwing: error); running = nil
+            }
         case .waiting(let error):
             if startup == nil {
                 finishStartup(.failure(error))
