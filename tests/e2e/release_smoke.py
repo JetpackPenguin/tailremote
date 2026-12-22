@@ -409,7 +409,7 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
         except Exception:
             pass
 
-        min_width = min(1280, expected_pixel_width)
+        min_width = min(1920, expected_pixel_width)
         frames_decoded = int(video_stats.get("framesDecoded") or 0)
         frame_w = int(video_stats.get("frameWidth") or 0)
         frame_h = int(video_stats.get("frameHeight") or 0)
