@@ -1,4 +1,4 @@
-export const I18N_VERSION = '7b5fcc04e517';
+export const I18N_VERSION = '6030ed7d73a7';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -63,7 +63,7 @@ const EN_DICT = {
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
   "conn.activeOtherTab": "This display is active in another tab.",
-  "conn.noWebRTC": "This browser does not support WebRTC.",
+  "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
   "conn.sessionLocked": "Windows is locked. Unlock it on the host or enable Remote Unlock.",
@@ -108,11 +108,8 @@ const EN_DICT = {
   "panel.sendCad": "Send Ctrl+Alt+Del",
   "sas.requiresUnlock": "Enable Remote Unlock in the Windows TailRemote app to send Ctrl+Alt+Del.",
   "panel.advanced": "Advanced & diagnostics",
-  "panel.codec": "Codec",
   "panel.hdr": "HDR",
   "panel.swapCtrlCmd": "Swap Ctrl / Cmd",
-  "panel.automatic": "Automatic",
-  "panel.automaticCodec": "Automatic ({codec})",
   "panel.relayFixAction": "Copy AI fix prompt",
   "panel.relayFixCopied": "Copied",
   "wol.section": "Offline devices on this LAN",
@@ -459,7 +456,7 @@ export function localizeError(raw, code, status) {
     .trim();
   if (
     !cleaned ||
-    /\b(?:coregraphics|cgerror|kcgerror|osstatus|hresult|nserror|nscocoaerrordomain|errno)\b/i.test(cleaned) ||
+    /\b(?:coregraphics|cgerror|kcgerror|osstatus|hresult|nserror|nscocoaerrordomain|errno|webrtc|ice|sdp|hevc|h26[45]|decoder|decode|gpu|domexception|typeerror|invalidstateerror|operationerror|notallowederror|networkerror)\b/i.test(cleaned) ||
     /\b0x[0-9a-f]{4,}\b/i.test(cleaned)
   ) {
     return 'The host could not complete the request. Please try again.';

@@ -109,10 +109,12 @@ export function resolveSlowConnectActions({
 } = {}) {
   const iceReady = ice === 'connected' || ice === 'completed';
   const decodeStalled = iceReady && pkts > 0 && decoded === 0;
+  const isHevc = /h265|hevc/i.test(codecMime || '') || (!codecMime && codecPref === 'H265');
   const alreadyH264 = codecPref === 'H264' || /h264/i.test(codecMime || '');
+  const showFallbackH264 = Boolean(decodeStalled && isHevc && canH264 && !alreadyH264);
   return {
-    showDataSaver: !dataSaver,
-    showFallbackH264: Boolean(decodeStalled && canH264 && !alreadyH264),
+    showDataSaver: !dataSaver && !showFallbackH264,
+    showFallbackH264,
   };
 }
 
@@ -574,6 +576,7 @@ export function initOverlay({
           $('connectionTitle').textContent = cause.message;
           $('dataSaverButton').hidden = true;
           $('fallbackH264Button').hidden = true;
+          $('reconnect').hidden = false;
           if (lastAIDiag === aiDiag) {
             lastAIDiag = { ...aiDiag, hostErrorCode: cause.code, hostError: cause.rawError };
           }
@@ -644,6 +647,10 @@ export function initOverlay({
         : { showDataSaver: false, showFallbackH264: false };
       $('dataSaverButton').hidden = !actions.showDataSaver;
       $('fallbackH264Button').hidden = !actions.showFallbackH264;
+      if (actions.showFallbackH264) {
+        lastAIDiag = { context: 'WebRTC video stream', error: 'HEVC video received but no frames decoded' };
+        $('copyForAI').hidden = false;
+      }
     };
     slowConnectTimer = setTimeout(() => {
       slowConnectTimer = null;
@@ -674,7 +681,7 @@ export function initOverlay({
       showConnection(t('conn.connecting'));
       await load();
     } catch (error) {
-      showAuth(error.message || t('conn.badToken'));
+      showAuth(localizeError(error.message || t('conn.badToken')));
     }
   };
 

@@ -474,6 +474,7 @@ export function initSession({
                   });
                   $('dataSaverButton').hidden = !actions.showDataSaver;
                   $('fallbackH264Button').hidden = !actions.showFallbackH264;
+                  if (actions.showFallbackH264 || actions.showDataSaver) $('reconnect').hidden = true;
                 }
               }
             } else {

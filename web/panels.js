@@ -46,7 +46,6 @@ export function installPanels({
   getCurrent,
   save,
   streamMode,
-  codecName,
   selectDisplay,
   beginSelection,
   getSelectionGeneration,
@@ -60,7 +59,6 @@ export function installPanels({
   scheduleHide,
   clearHideTimer,
   onHostUpdate,
-  onCodecChange,
   showToast,
   restoreStageFocus,
 }) {
@@ -434,7 +432,6 @@ export function installPanels({
     const prefs = getPrefs();
     if (prefs[key] === value) return;
     prefs[key] = value;
-    if (key === 'codec') onCodecChange?.();
     save();
     refreshBadges();
     connect();
@@ -497,7 +494,6 @@ export function installPanels({
       setSwapCtrlCmd,
       getCurrent,
       save,
-      codecName,
       preference,
       setDataSaver,
       refreshHud,

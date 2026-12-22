@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -694,6 +695,56 @@ def main() -> int:
             run_direct_touch_pan_and_drag_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_folder_drop_error_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_desktop_and_orientation_checks(cdp, f"http://127.0.0.1:{port}", status_state, mode_requests, wait_until)
+
+            status_state["codecs"] = ["H265", "H264"]
+            status_state["displays"] = [{"id": "codec-ui", "name": "Codec UI", "width": 1280, "height": 800,
+                                         "pixelWidth": 1280, "pixelHeight": 800, "primary": True, "isVirtual": False}]
+            offers_before_codec = len(offer_requests)
+            cdp.call("Page.addScriptToEvaluateOnNewDocument", {
+                "source": "window.__codecNavigation = true;",
+            }, session_id=session_id)
+            codec_url = f"http://127.0.0.1:{port}/display/codec-ui?codec=h264"
+            cdp.call("Page.navigate", {"url": codec_url}, session_id=session_id)
+            wait_until(
+                lambda: cdp.evaluate(
+                    "window.__codecNavigation === true && document.readyState === 'complete' && "
+                    "location.search === '?codec=h264' && Boolean(document.getElementById('qualityButton'))",
+                    session_id,
+                ) and any(offer.get("displayID") == "codec-ui" for offer in offer_requests[offers_before_codec:]),
+                "Timed out waiting for H264 URL navigation and SDP offer",
+            )
+            codec_offer = next(offer for offer in offer_requests[offers_before_codec:] if offer.get("displayID") == "codec-ui")
+            sdp = codec_offer.get("sdp", "")
+            video_line = next((line for line in sdp.splitlines() if line.startswith("m=video ")), "")
+            first_pt = video_line.split()[3] if video_line else ""
+            if codec_offer.get("codec") != "H264" or not re.search(rf"^a=rtpmap:{first_pt} H264/90000", sdp, re.M):
+                raise RuntimeError(f"H264 URL override did not prefer H264 in Chrome's SDP: {video_line!r}")
+            cdp.evaluate("document.getElementById('qualityButton').click()", session_id)
+            if cdp.evaluate(
+                "[...document.querySelectorAll('#panel .field')].some(row => /Codec|Automatic/.test(row.textContent)) || "
+                "Boolean(document.querySelector('#panel select'))", session_id,
+            ):
+                raise RuntimeError("Settings contains a codec picker")
+            cdp.evaluate("document.getElementById('panel').close()", session_id)
+            layout = cdp.evaluate(
+                """(() => {
+                  const overlay = document.getElementById('connection');
+                  overlay.hidden = false;
+                  const results = [];
+                  for (const primary of ['reconnect', 'dataSaverButton', 'fallbackH264Button']) {
+                    for (const button of overlay.querySelectorAll('.connectionActions button'))
+                      button.hidden = ![primary, 'copyForAI'].includes(button.id);
+                    const buttons = [...overlay.querySelectorAll('.connectionActions button:not([hidden])')];
+                    const [a, b] = buttons.map(button => button.getBoundingClientRect());
+                    results.push({ids: buttons.map(button => button.id), sameRow: Math.abs(a.y - b.y) < 1,
+                      ordered: a.right < b.left, blue: getComputedStyle(buttons[0]).backgroundColor});
+                  }
+                  return results;
+                })()""", session_id,
+            )
+            for primary, result in zip(['reconnect', 'dataSaverButton', 'fallbackH264Button'], layout):
+                if result != {"ids": [primary, "copyForAI"], "sameRow": True, "ordered": True, "blue": "rgb(37, 99, 235)"}:
+                    raise RuntimeError(f"Overlay recovery layout failed: {result!r}")
 
             cdp.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))", session_id)
 

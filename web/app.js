@@ -9,7 +9,7 @@ import { installTransfer } from './transfer.js';
 import { installMobileUI } from './mobile-ui.js';
 import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
-import { codecName, initSession } from './session.js';
+import { initSession } from './session.js';
 
 function measureViewerHz() {
   return new Promise((resolve) => {
@@ -41,7 +41,6 @@ function measureViewerHz() {
 }
 
 const DEFAULTS = {
-  codec: 'auto',
   dataSaver: false,
   audio: true,
   touch: 'mouse',
@@ -54,6 +53,8 @@ startViewer();
 
 function startViewer() {
   initLanguage();
+  const codecQuery = new URLSearchParams(location.search).get('codec')?.toLowerCase();
+  const debugCodec = codecQuery === 'h264' ? 'H264' : codecQuery === 'h265' ? 'H265' : 'auto';
   document.body.classList.add('view-mode');
   const video = $('screen');
   const touchViewer =
@@ -141,7 +142,7 @@ function startViewer() {
   function save() {
     if (!display || !prefs) return;
     try {
-      localStorage.setItem(prefKey(), JSON.stringify(prefs));
+      localStorage.setItem(prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec'))));
     } catch {}
   }
   const setLabel = (id, text) => {
@@ -399,12 +400,14 @@ function startViewer() {
     } else {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
+    prefs.codec = debugCodec;
     prefs.hdr = Boolean(prefs.hdr);
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
+    save();
     localStorage.setItem('tailremote.lastDisplay', display.id);
-    const path = '/display/' + encodeURIComponent(display.id);
+    const path = '/display/' + encodeURIComponent(display.id) + location.search;
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
     document.title =
@@ -629,7 +632,6 @@ function startViewer() {
     getCurrent,
     save,
     streamMode,
-    codecName,
     selectDisplay,
     beginSelection,
     getSelectionGeneration,
@@ -643,7 +645,6 @@ function startViewer() {
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
     onHostUpdate: overlay.receiveHostUpdate,
-    onCodecChange: session.resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),
     restoreStageFocus,
   });
