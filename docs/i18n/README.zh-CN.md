@@ -47,7 +47,7 @@
 让你的 Agent 自动安装：
 
 ```text
-请阅读 https://tailremote.com/SKILL.zh.md 并在这台电脑上安装 TailRemote。
+请阅读 https://tailremote.com/SKILL.zh.md 并在这台电脑上安装 TailRemote
 ```
 
 或者，如果你更习惯传统方式：

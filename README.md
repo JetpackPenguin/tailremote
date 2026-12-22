@@ -61,7 +61,7 @@
 Ask your agent to install it:
 
 ```text
-Read https://tailremote.com/SKILL.md and install TailRemote on this machine.
+Read https://tailremote.com/SKILL.md and install TailRemote on this machine
 ```
 
 Or, if you prefer the traditional way:

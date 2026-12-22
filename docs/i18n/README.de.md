@@ -47,7 +47,7 @@
 Lass es von deinem KI-Agenten installieren:
 
 ```text
-Lies https://tailremote.com/SKILL.md und installiere TailRemote auf diesem Rechner.
+Lies https://tailremote.com/SKILL.md und installiere TailRemote auf diesem Rechner
 ```
 
 Oder auf dem traditionellen Weg:

@@ -47,7 +47,7 @@
 AI エージェントにインストールを任せる：
 
 ```text
-https://tailremote.com/SKILL.md を読んで、このマシンに TailRemote をインストールしてください。
+https://tailremote.com/SKILL.md を読んで、このマシンに TailRemote をインストールしてください
 ```
 
 従来の手順で手動インストールする場合：

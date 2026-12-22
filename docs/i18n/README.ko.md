@@ -47,7 +47,7 @@
 AI 에이전트에게 설치를 맡겨 보세요:
 
 ```text
-https://tailremote.com/SKILL.md 를 읽고 이 컴퓨터에 TailRemote를 설치해 주세요.
+https://tailremote.com/SKILL.md 를 읽고 이 컴퓨터에 TailRemote를 설치해 주세요
 ```
 
 또는 기존 방식대로 직접 설치하려면:
