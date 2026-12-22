@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
-import { localizeError, t } from './i18n.js';
+import { localizeError, onLanguageChange, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 export { formatNetworkPath };
@@ -511,4 +511,141 @@ export function installPanels({
   };
 
   return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };
+}
+
+export function initConnectionAuth({ showConnection, getHost, load }) {
+  const authForm = $('authForm');
+  const authCells = [...authForm.querySelectorAll('.authCode input')];
+  let authPending = false;
+  let authComposing = false;
+  let legacyToken = '';
+  const authReady = () => authForm.classList.toggle('pending', authPending);
+  const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
+  const editAuth = () => {
+    legacyToken = '';
+    authForm.classList.remove('invalid');
+    $('authError').hidden = true;
+    for (const cell of authCells) cell.removeAttribute('aria-invalid');
+  };
+  const fillAuth = (text, index) => {
+    editAuth();
+    const raw = text.trim();
+    if (/^[a-f0-9]{7,}$/i.test(raw)) legacyToken = raw;
+    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length >= 6) index = 0;
+    const chars = code.slice(0, 6 - index);
+    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
+    if (!chars.length) authCells[index].value = '';
+    authCells[Math.min(index + chars.length, 5)].focus();
+    authReady();
+    if (canSubmitAuth()) authForm.requestSubmit();
+  };
+  authCells.forEach((cell, index) => {
+    cell.onfocus = () => cell.select();
+    cell.addEventListener('compositionstart', () => { authComposing = true; });
+    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
+    cell.oninput = event => {
+      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
+    };
+    cell.onpaste = event => {
+      event.preventDefault();
+      fillAuth(event.clipboardData.getData('text'), index);
+    };
+    cell.onkeydown = event => {
+      if (authComposing || event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        editAuth();
+        const target = cell.value ? index : Math.max(index - 1, 0);
+        authCells[target].value = '';
+        authCells[target].focus();
+        authReady();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
+      }
+    };
+  });
+  const showAuth = (invalid = false) => {
+    showConnection(t('conn.authPlaceholder'));
+    authForm.reset();
+    legacyToken = '';
+    authForm.hidden = false;
+    $('authError').textContent = '';
+    $('authError').hidden = true;
+    authForm.classList.toggle('invalid', Boolean(invalid));
+    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
+    authReady();
+    setTimeout(() => authCells[0].focus(), 0);
+  };
+  onLanguageChange(() => {
+    if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder');
+    if (!$('unlockForm').hidden) $('connectionTitle').textContent = t('unlock.title');
+  });
+  authForm.onsubmit = async (event) => {
+    event.preventDefault();
+    if (authPending || (!legacyToken && !authCells.every(cell => cell.value))) return;
+    const token = legacyToken || authCells.map(cell => cell.value).join('');
+    authPending = true;
+    authReady();
+    try {
+      await api('/api/auth', 'POST', { token });
+      authForm.reset();
+      legacyToken = '';
+      showConnection(t('conn.connecting'));
+      await load();
+    } catch {
+      showAuth(true);
+    } finally {
+      authPending = false;
+      authReady();
+    }
+  };
+
+  const unlockForm = $('unlockForm');
+  const unlockInput = $('unlockInput');
+  const showLocked = (canUnlock = getHost()?.canUnlock) => {
+    if (!canUnlock) { showConnection(t('conn.sessionLocked'), true); return; }
+    showConnection(t('unlock.title'));
+    unlockForm.classList.remove('invalid');
+    unlockInput.removeAttribute('aria-invalid');
+    $('unlockError').hidden = true;
+    $('unlockSubmit').disabled = false;
+    unlockForm.hidden = false;
+    setTimeout(() => unlockInput.focus(), 0);
+  };
+  unlockInput.oninput = () => {
+    unlockForm.classList.remove('invalid');
+    unlockInput.removeAttribute('aria-invalid');
+    $('unlockError').hidden = true;
+  };
+  unlockForm.onsubmit = async event => {
+    event.preventDefault();
+    if ($('unlockSubmit').disabled) return;
+    const password = unlockInput.value;
+    unlockInput.value = '';
+    if (!password) return;
+    $('unlockSubmit').disabled = true;
+    $('unlockError').hidden = true;
+    try {
+      await api('/api/unlock', 'POST', { password });
+      showConnection(t('conn.connecting'));
+      await load();
+    } catch (error) {
+      if (error.authRequired) showAuth(true);
+      else {
+        unlockForm.classList.remove('invalid');
+        void unlockForm.offsetWidth;
+        unlockForm.classList.add('invalid');
+        unlockInput.setAttribute('aria-invalid', 'true');
+        const showMsg = error.status === 429 || error.code === 'unlock-rate-limited';
+        $('unlockError').textContent = showMsg ? error.message : '';
+        $('unlockError').hidden = !showMsg;
+        unlockInput.focus();
+      }
+    } finally {
+      $('unlockSubmit').disabled = false;
+    }
+  };
+  return { showAuth, showLocked };
 }

@@ -87,7 +87,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_uint(&jb, "connections", active_count);
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
     tr_jb_kv_bool(&jb, "launchAtLogin", launch_at_login);
-    tr_jb_kv_bool(&jb, "remoteUnlock", false);
+    tr_jb_kv_bool(&jb, "remoteUnlock", host->can_unlock);
+    tr_jb_kv_bool(&jb, "canUnlock", host->can_unlock);
+    tr_jb_kv_bool(&jb, "sessionLocked", host->session_locked);
     tr_jb_kv_bool(&jb, "displayModes", cap_modes);
     tr_jb_kv_bool(&jb, "virtualDisplays", cap_vdisp);
     tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", cap_vdisp);

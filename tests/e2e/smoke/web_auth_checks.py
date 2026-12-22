@@ -102,7 +102,7 @@ def run_auth_checks(ws_url, url, handler):
           const cells = [...document.querySelectorAll('.authCode input')].map(c => c.getBoundingClientRect());
           return card.x >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
             cells.every(c => c.x >= card.x && c.right <= card.right && c.width >= 44 && c.height >= 44) &&
-            cells[3].x - cells[2].right > cells[1].x - cells[0].right;
+            Math.abs((cells[3].x - cells[2].right) - (cells[1].x - cells[0].right)) < 2;
         })()"""), name
         assert js("getComputedStyle(document.querySelector('.authCode')).animationName === 'none'")
         auth_design()

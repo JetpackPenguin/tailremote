@@ -582,7 +582,6 @@ void tr_host_stop(tr_host_t *host) {
         pthread_mutex_unlock(&s->media_mu);
     }
     pthread_mutex_unlock(&host->mu);
-    tr_host_lock_stop(host);
     tr_host_peers_cancel(host);
     if (host->reaper_started) {
         pthread_mutex_lock(&host->reaper_mu);
@@ -609,6 +608,7 @@ void tr_host_stop(tr_host_t *host) {
         host->direct_http = NULL;
         host->direct_port = 0;
     }
+    tr_host_lock_stop(host);
     tr_host_peers_stop(host);
     if (host->serve_owned || host->serve_started) {
         tr_tailscale_serve_stop(host->cfg.https_port);

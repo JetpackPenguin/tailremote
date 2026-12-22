@@ -330,6 +330,7 @@ function startViewer() {
       }
       overlay.receiveHostUpdate(host.update);
       if (overlay.hostUpdating) return;
+      if (host.sessionLocked) { overlay.showLocked(); return; }
       if (host.sameDevice) {
         overlay.showConnection(t('conn.sameDevice'), true);
         $('reconnect').hidden = true;

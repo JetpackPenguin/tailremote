@@ -159,6 +159,11 @@
             </div>
             <p id="authError" class="authError" role="alert" hidden></p>
           </form>
+          <form id="unlockForm" class="authForm" hidden>
+            <input id="unlockInput" type="password" data-i18n-placeholder="unlock.password" data-i18n-aria="unlock.password" placeholder="Password" aria-label="Password" aria-describedby="unlockError" autocomplete="current-password" required />
+            <button id="unlockSubmit" type="submit" data-i18n="unlock.submit">Unlock</button>
+            <p id="unlockError" class="authError" role="alert" hidden></p>
+          </form>
           <div class="connectionActions">
             <button id="switchDirection" hidden data-i18n="conn.switchDirection">Disconnect and switch</button>
             <button id="keepDirection" hidden data-i18n="conn.cancel">Cancel</button>

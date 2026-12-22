@@ -132,7 +132,6 @@ export function initSession({
   let foregroundWatchdog = null;
   let pauseResumeTimer = null;
   let pauseResumeAttempts = 0;
-
   const recordRtcStats = (stats, pc = current?.pc) => {
     const summary = summarizeRtcStats(stats);
     if (summary && (!current || current.pc === pc)) lastRtcStats = summary;
@@ -378,6 +377,7 @@ export function initSession({
           await onDisplayConfigChanged();
           return;
         }
+        if (data === 'session-locked') { stopSession(); ov()?.showLocked(); return; }
         if (data === 'direction-switched' || data === 'session-replaced') directionSwitched(data === 'session-replaced' ? t('conn.lost') : t('conn.directionSwitched'));
       };
       const stream = new MediaStream();
@@ -661,7 +661,7 @@ export function initSession({
       } else if (error.code === 'session-locked') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
-        ov()?.showConnection(t('conn.sessionLocked'), true, { context: 'WebRTC signaling', hostErrorCode: error.code, hostError: error.detail || error.message });
+        ov()?.showLocked();
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

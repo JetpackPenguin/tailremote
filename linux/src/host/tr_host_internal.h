@@ -102,10 +102,15 @@ typedef struct tr_session {
 struct tr_host_lock;
 void tr_host_lock_start(tr_host_t *host);
 void tr_host_lock_stop(tr_host_t *host);
+void tr_host_handle_unlock(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 
 struct tr_host {
     struct tr_host_lock *lock_watch;
     bool session_locked;
+    bool can_unlock;
+    unsigned unlock_failures;
+    uint64_t unlock_window_ms;
+    bool unlock_busy;
     tr_host_config_t cfg;
     char web_dir[PATH_MAX];
     char hostname[128];

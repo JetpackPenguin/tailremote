@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
-import { getLanguage, localizeError, onLanguageChange, t } from './i18n.js';
-import { formatNetworkPath } from './panels.js';
+import { getLanguage, localizeError, t } from './i18n.js';
+import { formatNetworkPath, initConnectionAuth } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -134,6 +134,7 @@ export function resolveHostCaptureCause(status) {
     return {
       code: 'session-locked',
       message: t('conn.sessionLocked'),
+      canUnlock: status.canUnlock === true,
       rawError: typeof status.lastSessionError === 'string' ? status.lastSessionError : '',
     };
   }
@@ -560,6 +561,8 @@ export function initOverlay({
     $('connection').hidden = false;
     $('connection').classList.toggle('failed', failed);
     $('connectionTitle').textContent = title;
+    $('unlockForm').reset();
+    $('unlockForm').hidden = true;
     $('authForm').hidden = true;
     $('authError').hidden = true;
     $('switchDirection').hidden = true;
@@ -585,6 +588,7 @@ export function initOverlay({
           $('dataSaverButton').hidden = true;
           $('fallbackH264Button').hidden = true;
           $('reconnect').hidden = false;
+          if (cause.code === 'session-locked') showLocked(cause.canUnlock);
           if (lastAIDiag === aiDiag) {
             lastAIDiag = { ...aiDiag, hostErrorCode: cause.code, hostError: cause.rawError };
           }
@@ -667,90 +671,7 @@ export function initOverlay({
     }, 4000);
   };
 
-  const authForm = $('authForm');
-  const authCells = [...authForm.querySelectorAll('.authCode input')];
-  let authPending = false;
-  let authComposing = false;
-  let legacyToken = '';
-  const authReady = () => authForm.classList.toggle('pending', authPending);
-  const canSubmitAuth = () => !authPending && (Boolean(legacyToken) || authCells.every(cell => cell.value));
-  const editAuth = () => {
-    legacyToken = '';
-    authForm.classList.remove('invalid');
-    $('authError').hidden = true;
-    for (const cell of authCells) cell.removeAttribute('aria-invalid');
-  };
-  const fillAuth = (text, index) => {
-    editAuth();
-    const raw = text.trim();
-    if (/^[a-f0-9]{7,}$/i.test(raw)) legacyToken = raw;
-    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length >= 6) index = 0;
-    const chars = code.slice(0, 6 - index);
-    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
-    if (!chars.length) authCells[index].value = '';
-    authCells[Math.min(index + chars.length, 5)].focus();
-    authReady();
-    if (canSubmitAuth()) authForm.requestSubmit();
-  };
-  authCells.forEach((cell, index) => {
-    cell.onfocus = () => cell.select();
-    cell.addEventListener('compositionstart', () => { authComposing = true; });
-    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
-    cell.oninput = event => {
-      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
-    };
-    cell.onpaste = event => {
-      event.preventDefault();
-      fillAuth(event.clipboardData.getData('text'), index);
-    };
-    cell.onkeydown = event => {
-      if (authComposing || event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Backspace') {
-        event.preventDefault();
-        editAuth();
-        const target = cell.value ? index : Math.max(index - 1, 0);
-        authCells[target].value = '';
-        authCells[target].focus();
-        authReady();
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
-      }
-    };
-  });
-  const showAuth = (invalid = false) => {
-    showConnection(t('conn.authPlaceholder'));
-    authForm.reset();
-    legacyToken = '';
-    authForm.hidden = false;
-    $('authError').textContent = '';
-    $('authError').hidden = true;
-    authForm.classList.toggle('invalid', Boolean(invalid));
-    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(invalid)));
-    authReady();
-    setTimeout(() => authCells[0].focus(), 0);
-  };
-  onLanguageChange(() => { if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder'); });
-  authForm.onsubmit = async (event) => {
-    event.preventDefault();
-    if (authPending || (!legacyToken && !authCells.every(cell => cell.value))) return;
-    const token = legacyToken || authCells.map(cell => cell.value).join('');
-    authPending = true;
-    authReady();
-    try {
-      await api('/api/auth', 'POST', { token });
-      authForm.reset();
-      legacyToken = '';
-      showConnection(t('conn.connecting'));
-      await load();
-    } catch {
-      showAuth(true);
-    } finally {
-      authPending = false;
-      authReady();
-    }
-  };
+  const { showAuth, showLocked } = initConnectionAuth({ showConnection, getHost, load });
 
   $('copyForAI').onclick = async () => {
     const diag = lastAIDiag;
@@ -793,6 +714,7 @@ export function initOverlay({
     clearSlowConnect,
     startSlowConnectDiag,
     showAuth,
+    showLocked,
     subscribeRtcStats,
     getLatestRtcStats,
   };

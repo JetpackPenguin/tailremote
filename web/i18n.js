@@ -1,4 +1,4 @@
-export const I18N_VERSION = '636adedd389c';
+export const I18N_VERSION = '84054103a875';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -66,6 +66,13 @@ const EN_DICT = {
   "conn.noWebRTC": "This browser cannot show the remote desktop. Try another browser.",
   "conn.directionSwitched": "Control switched to the other desktop.",
   "conn.lost": "Connection lost.",
+  "unlock.title": "Unlock your desktop",
+  "unlock.password": "Password",
+  "unlock.submit": "Unlock",
+  "unlock.incorrect": "Incorrect password. Try again.",
+  "unlock.limited": "Too many attempts. Try again in a minute.",
+  "unlock.failed": "Could not unlock. Try again.",
+  "unlock.unavailable": "Unlock this desktop on the host.",
   "conn.sessionLocked": "The host is locked. Unlock it on the host, then reconnect.",
   "conn.reverseControl": "{name} is controlling this device. Switching will disconnect its remote desktop sessions with this device.",
   "conn.kept": "Existing connection kept.",
@@ -431,6 +438,10 @@ export function initLanguage() {
 }
 
 export function localizeError(raw, code, status) {
+  if (code?.startsWith('unlock-')) {
+    const key = code.slice(7);
+    return t('unlock.' + (key === 'password' ? 'password' : ['incorrect', 'limited', 'unavailable'].includes(key) ? key : 'failed'));
+  }
   if (code === 'no-physical-monitor') return t('mode.noPhysicalMonitor');
   if (code === 'vdd-not-installed') {
     return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
