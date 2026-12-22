@@ -206,7 +206,8 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
     auto pipeline = std::make_unique<VideoPipeline>(
         display_, stats, codec, h264Profile, fitPolicy, initialRate,
         [this](const EncodedPacket& p, uint32_t rtpTs90k) {
-            if (!transport_ || !p.data || p.size == 0) return;
+            if (closed_.load(std::memory_order_acquire) ||
+                !connected_.load(std::memory_order_acquire) || !transport_ || !p.data || p.size == 0) return;
             tailrtc_video_frame_t vf{};
             vf.codec = negotiatedCodec_;
             vf.data = p.data;
@@ -244,7 +245,8 @@ void Session::syncAudioLocked(bool wantAudio) {
     if (wantAudio) {
         if (!loopback_.running()) {
             loopback_.start([this](const uint8_t* opusData, size_t len, uint32_t rtpTs48k) {
-                if (!transport_ || !opusData || len == 0) return;
+                if (closed_.load(std::memory_order_acquire) ||
+                    !connected_.load(std::memory_order_acquire) || !transport_ || !opusData || len == 0) return;
                 tailrtc_send_audio_packet(transport_, opusData, len, rtpTs48k);
             });
         }

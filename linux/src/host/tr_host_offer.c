@@ -340,6 +340,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     s->created_ms = tr_host_now_ms();
     pthread_mutex_init(&s->media_mu, NULL);
     pthread_cond_init(&s->capture_idle, NULL);
+    atomic_init(&s->startup_failed, false);
     atomic_init(&s->force_idr, true);
     atomic_init(&s->connected, false);
     atomic_init(&s->pacer_active, false);
@@ -396,38 +397,11 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     s->max_capture_width = max_capture_w;
     s->max_capture_height = max_capture_h;
 
-    tr_capture_t *new_cap = tr_host_create_capture(s);
-    if (!new_cap || tr_capture_start(new_cap) != 0) {
-        if (new_cap) tr_capture_destroy(new_cap);
-        pthread_mutex_lock(&host->mu);
-        snprintf(host->last_session_error, sizeof(host->last_session_error),
-                 "Wayland capture failed to start");
-        pthread_mutex_unlock(&host->mu);
-        tr_host_teardown_session_resources(s);
-        release_pending_offer(host, offer_id);
-        tailhttp_send_error(conn, 500, "Screen capture failed to start", NULL, false);
-        return;
-    }
-    pthread_mutex_lock(&s->media_mu);
-    s->cap = new_cap;
-    snprintf(s->display_id, sizeof(s->display_id), "%s", tr_capture_get_display_id(new_cap));
-    if (atomic_load(&s->connected)) {
-        tr_capture_request_settle(new_cap);
-    }
-    pthread_mutex_unlock(&s->media_mu);
-    if (s->input) {
-        tr_input_set_portal_stream(s->input, tr_capture_get_portal_session(new_cap),
-                                       tr_capture_get_portal_node(new_cap));
-    }
-
-    if (want_audio && rstats.audio_enabled) {
-        tr_host_start_audio(s);
-    }
-
     char sid_copy[40];
     snprintf(sid_copy, sizeof(sid_copy), "%s", s->id);
 
     bool published = false;
+    bool startup_error = false;
     bool stopping_now = false;
     bool offer_invalidated = false;
     bool offer_replaced = false;
@@ -461,6 +435,13 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
             if (!host->sessions[i]) {
                 s->created_ms = tr_host_now_ms();
+                if (pthread_create(&s->startup_thread, NULL, tr_host_start_media, s) != 0) {
+                    startup_error = true;
+                    snprintf(host->last_session_error, sizeof(host->last_session_error),
+                             "Media startup thread creation failed");
+                    break;
+                }
+                s->startup_started = true;
                 host->sessions[i] = s;
                 tr_vdisp_on_session_attached(&host->vdisp, s->display_id);
                 published = true;
@@ -494,6 +475,8 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
                                 "reverse-control", false);
         } else if (offer_replaced) {
             tailhttp_send_error(conn, 404, "Session closed", NULL, false);
+        } else if (startup_error) {
+            tailhttp_send_error(conn, 500, "Media startup thread creation failed", NULL, false);
         } else {
             tailhttp_send_error(conn, stopping_now ? 503 : 429,
                                 stopping_now ? "Host shutting down" : "Host session limit reached",

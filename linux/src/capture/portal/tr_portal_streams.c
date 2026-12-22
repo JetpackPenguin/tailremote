@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static pthread_mutex_t physical_mu = PTHREAD_MUTEX_INITIALIZER;
 static tr_portal_session_t *physical;
@@ -46,8 +47,15 @@ void tr_portal_match_streams(const tr_portal_stream_t *streams, size_t stream_co
 }
 
 tr_portal_session_t *tr_portal_physical_acquire(bool show_cursor,
-                                               const tr_display_t *outputs, int count) {
-    pthread_mutex_lock(&physical_mu);
+                                               const tr_display_t *outputs, int count, tr_portal_startup_t *startup) {
+    while (pthread_mutex_trylock(&physical_mu) != 0) {
+        if (startup && startup->cancel && atomic_load(startup->cancel)) return NULL;
+        usleep(50000);
+    }
+    if (startup && startup->cancel && atomic_load(startup->cancel)) {
+        pthread_mutex_unlock(&physical_mu);
+        return NULL;
+    }
     tr_portal_session_t *closed = NULL;
     if (physical && !tr_portal_session_is_open(physical)) {
         closed = physical;
@@ -55,7 +63,7 @@ tr_portal_session_t *tr_portal_physical_acquire(bool show_cursor,
         physical_users = 0;
     }
     if (!physical) {
-        physical = tr_portal_session_open(show_cursor);
+        physical = tr_portal_session_open(show_cursor, startup);
         if (physical) {
             tr_portal_output_info_t infos[count > 0 ? count : 1];
             for (int j = 0; j < count; ++j) {
@@ -111,7 +119,7 @@ void tr_portal_physical_release(tr_portal_session_t *ps) {
 }
 
 int tr_portal_physical_displays(tr_display_t *out, int capacity) {
-    pthread_mutex_lock(&physical_mu);
+    if (pthread_mutex_trylock(&physical_mu) != 0) return -1;
     int count = -1;
     if (physical && tr_portal_session_is_open(physical)) {
         pthread_mutex_lock(&physical->mu);

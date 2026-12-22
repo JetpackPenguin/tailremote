@@ -74,6 +74,10 @@ typedef struct tr_session {
     pthread_mutex_t media_mu;
     pthread_cond_t capture_idle;
     unsigned captures_draining;
+    pthread_t startup_thread;
+    bool startup_started;
+    bool startup_done;
+    atomic_bool startup_failed;
     atomic_bool force_idr;
     atomic_bool connected;
     atomic_bool pacer_active;
@@ -203,6 +207,7 @@ void tr_host_media_on_datachannel_message(tr_session_t *s, const uint8_t *data, 
 tailrtc_t *tr_host_create_rtc(tr_session_t *s);
 tr_capture_t *tr_host_create_capture(tr_session_t *s);
 void tr_host_start_audio(tr_session_t *s);
+void *tr_host_start_media(void *userdata);
 void tr_host_teardown_session_resources(tr_session_t *s);
 
 /* tr_host_offer.c */

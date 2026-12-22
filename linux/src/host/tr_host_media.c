@@ -61,7 +61,7 @@ void tr_host_media_cursor_shape(tr_session_t *s, uint8_t shape) {
 static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
     if (!s || !frame || frame->width == 0 || frame->height == 0) return;
-    if (!atomic_load(&s->connected) || atomic_load(&s->tearing_down)) return;
+    if (atomic_load(&s->tearing_down) || atomic_load(&s->startup_failed)) return;
 
     pthread_mutex_lock(&s->media_mu);
     if (frame->source_cap != s->cap || !s->cap || atomic_load(&s->tearing_down) ||
@@ -116,6 +116,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
         }
         if (!s->enc) {
             snprintf(s->last_error, sizeof(s->last_error), "Video encoder initialization failed");
+            if (!ecfg.hdr) atomic_store(&s->startup_failed, true);
             pthread_mutex_unlock(&s->media_mu);
             if (congested) {
                 tailhttp_pacer_note_congestion();
@@ -133,6 +134,10 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
         tr_encoder_set_bitrate(s->enc, s->target_bitrate_bps);
     }
 
+    if (!atomic_load(&s->connected)) {
+        pthread_mutex_unlock(&s->media_mu);
+        return;
+    }
     bool idr = atomic_exchange(&s->force_idr, false);
     int enc_rc = tr_encoder_encode(s->enc, frame, idr);
     const char *cur_backend = tr_encoder_backend_name(s->enc);
@@ -419,6 +424,7 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
     if (!s) return;
     atomic_store(&s->tearing_down, true);
     atomic_store(&s->connected, false);
+    if (s->startup_started) pthread_join(s->startup_thread, NULL);
     pthread_mutex_lock(&s->media_mu);
     while (s->captures_draining > 0) pthread_cond_wait(&s->capture_idle, &s->media_mu);
     pthread_mutex_unlock(&s->media_mu);

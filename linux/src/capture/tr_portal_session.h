@@ -61,12 +61,17 @@ tr_portal_vdisp_caps_t tr_portal_eval_vdisp_caps(const char *xdg_current_desktop
                                                  int kwin_minor);
 tr_portal_vdisp_caps_t tr_portal_detect_vdisp_caps(void);
 
-tr_portal_session_t *tr_portal_physical_acquire(bool show_cursor, const tr_display_t *outputs, int count);
+typedef struct {
+    const atomic_bool *cancel;
+    char error[128];
+} tr_portal_startup_t;
+
+tr_portal_session_t *tr_portal_physical_acquire(bool show_cursor, const tr_display_t *outputs, int count, tr_portal_startup_t *startup);
 void tr_portal_physical_release(tr_portal_session_t *ps);
 int tr_portal_physical_displays(tr_display_t *out, int capacity);
 uint32_t tr_portal_session_display_node(tr_portal_session_t *ps, char *id, size_t capacity);
 void *tr_portal_session_create_route(tr_portal_session_t *ps, uint32_t node);
-tr_portal_session_t *tr_portal_session_open(bool show_cursor);
+tr_portal_session_t *tr_portal_session_open(bool show_cursor, tr_portal_startup_t *startup);
 tr_portal_session_t *tr_portal_session_open_virtual(bool show_cursor);
 tr_portal_session_t *tr_portal_session_ref(tr_portal_session_t *ps);
 void tr_portal_session_unref(tr_portal_session_t *ps);

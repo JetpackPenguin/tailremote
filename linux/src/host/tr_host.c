@@ -244,13 +244,26 @@ void tr_host_reap_stale_sessions(tr_host_t *host) {
     pthread_mutex_lock(&host->mu);
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         tr_session_t *s = host->sessions[i];
-        if (!s || atomic_load(&s->connected)) continue;
+        if (!s) continue;
+        pthread_mutex_lock(&s->media_mu);
+        if (s->cap && !tr_capture_is_active(s->cap)) {
+            snprintf(s->last_error, sizeof(s->last_error), "Wayland capture stopped");
+            atomic_store(&s->startup_failed, true);
+        }
+        pthread_mutex_unlock(&s->media_mu);
+        if (atomic_load(&s->connected) && !atomic_load(&s->startup_failed)) continue;
         uint64_t disc = atomic_load(&s->disconnected_ms);
         bool expired = false;
         if (disc > 0) {
             expired = (now >= disc && (now - disc) >= TR_SESSION_REAP_DISCONN_MS);
         } else {
             expired = (now >= s->created_ms && (now - s->created_ms) >= TR_SESSION_CONNECT_TIMEOUT_MS);
+        }
+        if (atomic_load(&s->startup_failed)) {
+            pthread_mutex_lock(&s->media_mu);
+            snprintf(host->last_session_error, sizeof(host->last_session_error), "%s", s->last_error);
+            pthread_mutex_unlock(&s->media_mu);
+            expired = true;
         }
         if (expired) {
             host->sessions[i] = NULL;
@@ -560,6 +573,14 @@ void tr_host_stop(tr_host_t *host) {
     atomic_store(&host->update_stop, true);
     pthread_mutex_lock(&host->mu);
     host->stopping = true;
+    for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
+        tr_session_t *s = host->sessions[i];
+        if (!s) continue;
+        atomic_store(&s->tearing_down, true);
+        pthread_mutex_lock(&s->media_mu);
+        pthread_cond_broadcast(&s->capture_idle);
+        pthread_mutex_unlock(&s->media_mu);
+    }
     pthread_mutex_unlock(&host->mu);
     tr_host_lock_stop(host);
     tr_host_peers_cancel(host);

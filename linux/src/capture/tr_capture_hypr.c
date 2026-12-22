@@ -451,7 +451,19 @@ static void on_portal_frame(const tr_frame_t *frame, void *userdata) {
     cap->on_frame(&sourced, cap->userdata);
 }
 
+const char *tr_capture_startup_error(const tr_capture_t *cap) {
+    return cap && cap->startup_error[0] ? cap->startup_error : "Wayland capture failed to start";
+}
+
+bool tr_capture_is_active(const tr_capture_t *cap) {
+    return cap && atomic_load(&cap->active);
+}
+
 int tr_capture_start(tr_capture_t *cap) {
+    return tr_capture_start_cancellable(cap, NULL);
+}
+
+int tr_capture_start_cancellable(tr_capture_t *cap, const atomic_bool *cancel) {
     if (!cap || cap->started) {
         return -1;
     }
@@ -464,10 +476,13 @@ int tr_capture_start(tr_capture_t *cap) {
         uint32_t req_w = 0u, req_h = 0u;
         tr_display_t outputs[16];
         int output_count = tr_capture_list_displays(outputs, 16);
+        tr_portal_startup_t startup = {.cancel = cancel};
         tr_portal_session_t *ps = want_virtual
             ? tr_portal_virtual_acquire(&req_w, &req_h)
-            : tr_portal_physical_acquire(atomic_load(&cap->show_cursor), outputs, output_count);
+            : tr_portal_physical_acquire(atomic_load(&cap->show_cursor), outputs, output_count, &startup);
         if (!ps) {
+            snprintf(cap->startup_error, sizeof(cap->startup_error), "%s",
+                     startup.error[0] ? startup.error : "Wayland Portal session unavailable");
             atomic_store(&cap->active, false);
             return -1;
         }

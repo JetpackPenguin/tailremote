@@ -34,7 +34,7 @@ static void write_update_json(tr_jb_t *jb, const tr_update_info_t *upd, const ch
 
 static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req, size_t *out_len) {
     tr_display_t displays[TR_MAX_DISPLAYS];
-    int disp_count = tr_capture_list_displays(displays, TR_MAX_DISPLAYS);
+    int disp_count = tr_capture_list_displays_cached(displays, TR_MAX_DISPLAYS);
     if (disp_count < 0) disp_count = 0;
     tr_capture_backend_t backend = tr_capture_detect_backend();
     bool display_hdr[TR_MAX_DISPLAYS];

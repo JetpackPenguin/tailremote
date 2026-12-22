@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -76,6 +77,8 @@ bool tr_capture_supports_virtual_display(void);
 
 /* Enumerate Hyprland / Sway / Wayland outputs. Returns count written (<= max_out), or < 0 on error. */
 int tr_capture_list_displays(tr_display_t *out, int max_out);
+int tr_capture_list_displays_cached(tr_display_t *out, int max_out);
+void tr_capture_invalidate_displays(void);
 
 /* Create or resize a headless compositor output (Hyprland "TAILREMOTE" or Sway "HEADLESS-*").
  * Returns 0 on success. If out_created is non-NULL, sets *out_created when newly created. */
@@ -89,7 +92,10 @@ int tr_capture_remove_headless(const char *name);
 tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
                                 tr_frame_cb on_frame, void *userdata);
 
+const char *tr_capture_startup_error(const tr_capture_t *cap);
+bool tr_capture_is_active(const tr_capture_t *cap);
 int tr_capture_start(tr_capture_t *cap);
+int tr_capture_start_cancellable(tr_capture_t *cap, const atomic_bool *cancel);
 void tr_capture_stop(tr_capture_t *cap);
 void tr_capture_set_show_cursor(tr_capture_t *cap, bool show);
 void tr_capture_set_hdr(tr_capture_t *cap, bool hdr);

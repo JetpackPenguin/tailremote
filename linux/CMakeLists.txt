@@ -143,6 +143,7 @@ set(TR_LINUX_SOURCES
   src/host/tr_host_display.c
   src/host/tr_host_peers.c
   src/host/tr_host_media.c
+  src/host/media/tr_host_startup.c
   src/host/tr_host_offer.c
   src/host/tr_host_sessions.c
   src/host/tr_host_transfer.c

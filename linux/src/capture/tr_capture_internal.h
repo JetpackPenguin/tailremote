@@ -90,6 +90,7 @@ struct tr_capture {
 
     pthread_t    thread;
     bool         started;
+    char         startup_error[128];
     atomic_bool  active;
     atomic_bool  is_headless;
     bool         cursor_hidden_acquired;
