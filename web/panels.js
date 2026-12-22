@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
@@ -437,20 +437,26 @@ export function installPanels({
     connect();
   }
 
-  function updateLiveStream(payload) {
+  function updateLiveStream(payload, onSuccess) {
     const session = getCurrent();
     streamUpdates = streamUpdates.then(async () => {
       if (getCurrent() !== session) return;
-      await applyLiveStream(payload);
+      await applyLiveStream(payload, onSuccess);
     });
   }
 
-  async function applyLiveStream(payload) {
+  async function applyLiveStream(payload, onSuccess) {
     const current = getCurrent();
     if (current?.id) {
       try {
-        await api('/api/sessions/' + encodeURIComponent(current.id) + '/stream', 'POST', payload);
-        return;
+        const sizeChanged = payload.updateMaxSize &&
+          ((current.offerMaxSize?.maxWidth ?? 0) !== payload.maxWidth ||
+           (current.offerMaxSize?.maxHeight ?? 0) !== payload.maxHeight);
+        const res = await api('/api/sessions/' + encodeURIComponent(current.id) + '/stream', 'POST', payload);
+        if (!sizeChanged || res?.maxSizeApplied === true) {
+          if (getCurrent() === current) onSuccess?.(current);
+          return;
+        }
       } catch {
       }
     }
@@ -467,17 +473,15 @@ export function installPanels({
     save();
     refreshBadges();
     syncDataSaverUi?.(currentPrefs.dataSaver);
-    const current = getCurrent();
     const nextMaxSize = resolveOfferMaxSize(touchViewer, getDisplay(), currentPrefs.dataSaver);
-    if (current && !sameOfferMaxSize(current.offerMaxSize, nextMaxSize)) {
-      connect();
-      return;
-    }
     updateLiveStream({
       fps: mode.fps,
       updateBitrate: true,
       maxBitrateMbps: mode.maxBitrateMbps,
-    });
+      updateMaxSize: true,
+      maxWidth: nextMaxSize?.maxWidth ?? 0,
+      maxHeight: nextMaxSize?.maxHeight ?? 0,
+    }, (session) => { session.offerMaxSize = nextMaxSize; });
   }
 
   $('qualityButton').onclick = () => {

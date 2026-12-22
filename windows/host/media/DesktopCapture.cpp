@@ -86,6 +86,7 @@ void Desktop::resetCachedCaptureState() {
     duplication_.Reset();
     received_ = false;
     lastFrame_.Reset();
+    capturedFrame_.Reset();
     cachedSrcSrv_.Reset();
     cachedSrcTex_.Reset();
     cachedSrcFormat_ = DXGI_FORMAT_UNKNOWN;

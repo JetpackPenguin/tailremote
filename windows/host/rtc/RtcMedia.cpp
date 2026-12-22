@@ -44,7 +44,8 @@ VideoPipeline::VideoPipeline(Display display,
         auto targetSizeFor = [&](const Display& d, int fps) -> PixelSize {
             const int nativeW = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.right - d.bounds.left)));
             const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.bottom - d.bounds.top)));
-            return fittedPixelSize(nativeW, nativeH, fps, fitPolicy.limits, fitPolicy.maxWidth, fitPolicy.maxHeight);
+            const uint64_t cap = stats->maxSize.load(std::memory_order_acquire);
+            return fittedPixelSize(nativeW, nativeH, fps, fitPolicy.limits, int(cap >> 32), int(uint32_t(cap)));
         };
 
         auto refreshDisplay = [&]() -> bool {
@@ -294,9 +295,17 @@ VideoPipeline::VideoPipeline(Display display,
                         const int fps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
                         const auto desiredSize = targetSizeFor(currentDisplay, fps);
                         if (desiredSize.width != desktop->width() || desiredSize.height != desktop->height()) {
-                            resetSoftwareBridgeRecovery(bridgeRecovery);
-                            recreateRequested = true;
-                            break;
+                            encoder.reset();
+                            encoderPackets.store(0, std::memory_order_release);
+                            encoderWatchdog.reset(false);
+                            failed.clear();
+                            if (!desktop->resizeOutput(desiredSize.width, desiredSize.height, &iterErr)) {
+                                iterFailed = true;
+                                break;
+                            }
+                            valid = desktop->hasCapturedFrame();
+                            next = std::chrono::steady_clock::now();
+                            stats->forceKeyFrame.store(true, std::memory_order_release);
                         }
                         const bool kfPending = stats->forceKeyFrame.load(std::memory_order_relaxed);
                         const auto beforeCapture = std::chrono::steady_clock::now();

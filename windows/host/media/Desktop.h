@@ -57,9 +57,11 @@ public:
     ID3D11Texture2D* texture() const { return surface_.Get(); }
     const uint8_t* nv12Data() const { return softwareGdiFallback_ ? nv12Buffer_.data() : nullptr; }
     bool isSoftwareCapture() const { return softwareGdiFallback_; }
+    bool hasCapturedFrame() const { return capturedFrame_ != nullptr; }
     uint32_t probedBridgePid() const { return probedBridgePid_; }
     void setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t suppressedPid,
                                          uint64_t suppressedUntilMs = 0);
+    bool resizeOutput(int width, int height, std::string* err);
     int width() const { return width_; }
     int height() const { return height_; }
     uint64_t captureTimeNs() const { return captureTimeNs_; }
@@ -162,6 +164,7 @@ private:
     ComPtr<ID3D11VideoProcessor> processor_;
     ComPtr<ID3D11VideoProcessorOutputView> output_;
     ComPtr<ID3D11Texture2D> lastFrame_;
+    ComPtr<ID3D11Texture2D> capturedFrame_;
     ComPtr<ID3D11Texture2D> composited_;
     ComPtr<IDXGISurface1> compositedSurface_;
     ComPtr<ID3D11RenderTargetView> compositedRtv_;

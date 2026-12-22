@@ -331,6 +331,7 @@ bool Session::answer(const std::string& offer, const std::string& ip, bool audio
             ? resolveHevcLimits(st.negotiated_fmtp, hevcLevel)
             : resolveH264Limits(st.negotiated_profile_level_id);
         fitPolicy_ = CaptureFitPolicy{limits, maxWidth, maxHeight};
+        stats->maxSize.store((uint64_t(maxWidth) << 32) | uint32_t(maxHeight), std::memory_order_release);
         const int nativeW = std::max(2, static_cast<int>(std::max<LONG>(0, display_.bounds.right - display_.bounds.left)));
         const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, display_.bounds.bottom - display_.bounds.top)));
         const PixelSize fitted = fittedPixelSize(nativeW, nativeH, fps_, fitPolicy_.limits,
@@ -392,11 +393,17 @@ void Session::configureStream(int fps, int cap) {
     stats->maxBitrate = cap;
 }
 
-bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::optional<bool> showCursor, std::string* err) {
+bool Session::updateStream(std::optional<int> fps, std::optional<int> cap, std::optional<bool> showCursor, std::string* err, std::optional<PixelSize> maxSize) {
     std::lock_guard lock(negotiation_);
     if (!rateConfigured_) {
         if (err) *err = "Stream is not ready";
         return false;
+    }
+    if (maxSize) {
+        fitPolicy_.maxWidth = maxSize->width;
+        fitPolicy_.maxHeight = maxSize->height;
+        stats->maxSize.store((uint64_t(maxSize->width) << 32) | uint32_t(maxSize->height), std::memory_order_release);
+        stats->forceKeyFrame.store(true, std::memory_order_release);
     }
     if (showCursor) stats->showCursor.store(*showCursor, std::memory_order_relaxed);
     const int nextFps = fps.value_or(fps_), nextCap = cap.value_or(maxBitrate_);

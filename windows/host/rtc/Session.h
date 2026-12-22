@@ -52,7 +52,8 @@ public:
     bool valid() const { return transport_ != nullptr; }
 
     bool updateStream(std::optional<int> fps, std::optional<int> maxBitrate,
-                      std::optional<bool> showCursor = std::nullopt, std::string* err = nullptr);
+                      std::optional<bool> showCursor = std::nullopt, std::string* err = nullptr,
+                      std::optional<PixelSize> maxSize = std::nullopt);
     bool switchDisplay(Display display, std::optional<int> fps, std::optional<int> maxBitrate,
                        std::optional<bool> showCursor = std::nullopt,
                        std::optional<std::string> expectedDisplayId = std::nullopt);

@@ -279,10 +279,27 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         const tr_jv_t *sc = tr_jv_get(body, "showCursor");
         bool has_cursor = tr_jv_is_bool(sc);
 
+        bool update_size = tr_jv_bool(tr_jv_get(body, "updateMaxSize"), false);
+        const tr_jv_t *mw = tr_jv_get(body, "maxWidth");
+        const tr_jv_t *mh = tr_jv_get(body, "maxHeight");
+        int64_t width = tr_jv_i64(mw, -1), height = tr_jv_i64(mh, -1);
+        if (update_size && !(tr_jv_is_int(mw) && tr_jv_is_int(mh) &&
+            ((width == 0 && height == 0) ||
+             (width >= 320 && width <= 16384 && height >= 320 && height <= 16384)))) {
+            pthread_mutex_unlock(&host->mu);
+            tr_json_free(body);
+            tailhttp_send_error(conn, 400, "Invalid capture size", NULL, false);
+            return;
+        }
         tr_capture_t *cap = NULL;
         bool show_cursor = false;
-        if (has_fps || has_bitrate || has_cursor) {
+        if (has_fps || has_bitrate || has_cursor || update_size) {
             pthread_mutex_lock(&s->media_mu);
+            if (update_size) {
+                s->max_capture_width = (uint32_t)width;
+                s->max_capture_height = (uint32_t)height;
+                atomic_store(&s->force_idr, true);
+            }
             if (has_fps) s->fps = new_fps;
             if (has_bitrate) {
                 s->max_bitrate_bps = new_cap;
@@ -301,13 +318,15 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         if (cap) {
             if (has_cursor) tr_capture_set_show_cursor(cap, show_cursor);
             if (has_fps) tr_capture_set_fps(cap, new_fps);
+            if (update_size) tr_capture_request_settle(cap);
         }
         if (has_bitrate && s->rtc) {
             tailrtc_set_bitrate_limits(s->rtc, 300000u, new_cap);
         }
         pthread_mutex_unlock(&host->mu);
         tr_json_free(body);
-        tailhttp_send_json(conn, 200, "{}", 2, NULL);
+        const char *json = update_size ? "{\"maxSizeApplied\":true}" : "{}";
+        tailhttp_send_json(conn, 200, json, strlen(json), NULL);
         return;
     }
 

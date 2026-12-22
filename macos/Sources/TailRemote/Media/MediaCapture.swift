@@ -535,7 +535,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     @MainActor
-    func update(fps: Int? = nil, showCursor: Bool? = nil) async throws {
+    func update(fps: Int? = nil, showCursor: Bool? = nil,
+                updateMaxSize: Bool = false, maxSize: (width: Int, height: Int)? = nil) async throws {
+        if updateMaxSize { self.maxSize = maxSize }
         if let fps {
             transport.advanceVideoEncoderGeneration()
             self.fps = fps
@@ -548,8 +550,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             self.showCursor = showCursor
         }
         guard let stream, let config else { return }
+        if fps != nil || updateMaxSize { applyFittedSize(to: config) }
         if let fps {
-            applyFittedSize(to: config)
             config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
         }
         if let showCursor {

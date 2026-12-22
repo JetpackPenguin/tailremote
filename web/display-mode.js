@@ -103,13 +103,19 @@ export function resolveOfferMaxSize(touchViewer, display = null, dataSaver = fal
   }
   const scr = typeof screen !== 'undefined' ? screen : null;
   const win = typeof window !== 'undefined' ? window : null;
-  const dpr = win?.devicePixelRatio || 1;
+  const dpr = dataSaver ? 1 : win?.devicePixelRatio || 1;
   const cssW = Math.max(scr?.width || 0, win?.innerWidth || 0);
   const cssH = Math.max(scr?.height || 0, win?.innerHeight || 0);
+  const hostW = Number(display?.pixelWidth ?? display?.width) || 0;
+  const hostH = Number(display?.pixelHeight ?? display?.height) || 0;
+  const portrait = hostW > 0 && hostH > hostW;
+  const widthCap = portrait ? 1080 : 1920;
+  const heightCap = portrait ? 1920 : 1080;
   const rawW = Math.floor(Math.round(cssW * dpr) / 2) * 2;
   const rawH = Math.floor(Math.round(cssH * dpr) / 2) * 2;
   return Number.isFinite(rawW) && Number.isFinite(rawH) && rawW >= 320 && rawH >= 320
-    ? { maxWidth: rawW, maxHeight: rawH }
+    ? { maxWidth: dataSaver ? Math.min(rawW, widthCap) : rawW,
+        maxHeight: dataSaver ? Math.min(rawH, heightCap) : rawH }
     : null;
 }
 

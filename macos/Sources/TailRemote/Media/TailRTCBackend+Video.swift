@@ -364,7 +364,7 @@ extension TailRTCSession {
             guard !isClosed else { return (nil, nil, false, false, 0, 0, nil, false) }
             let (enc, old, isLL) = ensureEncoderLocked(width: width, height: height, color: frameColor)
             let (kf, kfDropped, currentBps): (Bool, Bool, Int) = stateLock.withLock { state in
-                let result = forceKeyFrame || state.pendingKeyFrame
+                let result = old != nil || forceKeyFrame || state.pendingKeyFrame
                 state.pendingKeyFrame = false
                 return (result, state.keyFrameDropCount > 0, state.targetBitrateBps)
             }
