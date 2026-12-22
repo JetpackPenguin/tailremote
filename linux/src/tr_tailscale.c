@@ -275,6 +275,8 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
                         dst->ipv6, sizeof(dst->ipv6));
             snprintf(dst->cur_addr, sizeof(dst->cur_addr), "%s",
                      tr_jv_str(tr_jv_get(p, "CurAddr"), ""));
+            snprintf(dst->peer_relay, sizeof(dst->peer_relay), "%s",
+                     tr_jv_str(tr_jv_get(p, "PeerRelay"), ""));
             snprintf(dst->relay, sizeof(dst->relay), "%s",
                      tr_jv_str(tr_jv_get(p, "Relay"), ""));
             snprintf(dst->last_seen, sizeof(dst->last_seen), "%s",
@@ -388,6 +390,39 @@ bool tr_tailscale_serve_is_active(uint16_t https_port) {
     return active;
 }
 
+static bool ts_trimmed_bounds(const char *s, const char **start_out, size_t *len_out) {
+    if (!s) return false;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n')) {
+        --len;
+    }
+    if (len == 0) return false;
+    if (start_out) *start_out = s;
+    if (len_out) *len_out = len;
+    return true;
+}
+
+bool tr_tailscale_format_peer_path(const tr_ts_peer_t *p, char *out, size_t out_cap) {
+    if (!p || !out || out_cap == 0) return false;
+    const char *start = NULL;
+    size_t len = 0;
+    if (ts_trimmed_bounds(p->cur_addr, &start, &len)) {
+        snprintf(out, out_cap, "direct");
+        return true;
+    }
+    if (ts_trimmed_bounds(p->peer_relay, &start, &len)) {
+        snprintf(out, out_cap, "peer-relay");
+        return true;
+    }
+    if (ts_trimmed_bounds(p->relay, &start, &len)) {
+        snprintf(out, out_cap, "relay:%.*s", (int)len, start);
+        return true;
+    }
+    out[0] = '\0';
+    return false;
+}
+
 bool tr_tailscale_peer_network_path(const tr_ts_status_t *st, const char *peer_ip,
                                     char *out, size_t out_cap) {
     if (!st || !peer_ip || !peer_ip[0] || !out || out_cap == 0) return false;
@@ -395,15 +430,7 @@ bool tr_tailscale_peer_network_path(const tr_ts_status_t *st, const char *peer_i
         const tr_ts_peer_t *p = &st->peers[i];
         if ((p->ipv4[0] && strcmp(p->ipv4, peer_ip) == 0) ||
             (p->ipv6[0] && strcmp(p->ipv6, peer_ip) == 0)) {
-            if (p->cur_addr[0]) {
-                snprintf(out, out_cap, "direct");
-                return true;
-            }
-            if (p->relay[0]) {
-                snprintf(out, out_cap, "relay:%s", p->relay);
-                return true;
-            }
-            return false;
+            return tr_tailscale_format_peer_path(p, out, out_cap);
         }
     }
     return false;

@@ -34,6 +34,14 @@ static int compare_panel_peers(const void *va, const void *vb) {
     return strcasecmp(a->hostname, b->hostname);
 }
 
+static void apply_peer_path(tr_panel_peer_t *dst, const tr_ts_peer_t *tp) {
+    snprintf(dst->relay, sizeof(dst->relay), "%s", tp->relay);
+    char net_path[96] = {0};
+    tr_tailscale_format_peer_path(tp, net_path, sizeof(net_path));
+    dst->is_relayed = (strncmp(net_path, "relay:", 6) == 0);
+    dst->is_peer_relay = (strcmp(net_path, "peer-relay") == 0);
+}
+
 typedef struct {
     tr_ts_peer_t ts_peer;
     char probe_url[340];
@@ -140,10 +148,9 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
             snprintf(dst->url, sizeof(dst->url), "https://%s:%u",
                      m->ts_peer.ipv4, (unsigned)TR_TS_DEFAULT_HTTPS_PORT);
         }
-        snprintf(dst->relay, sizeof(dst->relay), "%s", m->ts_peer.relay);
         dst->online = true;
         dst->viewing = viewing;
-        dst->is_relayed = (m->ts_peer.cur_addr[0] == '\0' && m->ts_peer.relay[0] != '\0');
+        apply_peer_path(dst, &m->ts_peer);
         dst->is_desktop = (strcasecmp(dev_type, "laptop") != 0);
         dst->latency_ms = it->latency_ms;
         dst->last_seen_epoch = m->ts_peer.last_seen_epoch;
@@ -209,8 +216,7 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
                     bool match = (out_peers[i].id[0] && fp->id[0] && strcmp(out_peers[i].id, fp->id) == 0) ||
                                  (out_peers[i].dns[0] && fp->dns[0] && strcmp(out_peers[i].dns, fp->dns) == 0);
                     if (match) {
-                        snprintf(out_peers[i].relay, sizeof(out_peers[i].relay), "%s", fp->relay);
-                        out_peers[i].is_relayed = (fp->cur_addr[0] == '\0' && fp->relay[0] != '\0');
+                        apply_peer_path(&out_peers[i], fp);
                         break;
                     }
                 }

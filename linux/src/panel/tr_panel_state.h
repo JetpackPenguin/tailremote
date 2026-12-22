@@ -29,6 +29,7 @@ typedef struct {
     bool viewing;
     bool incoming;
     bool is_relayed;
+    bool is_peer_relay;
     bool can_wake;
     bool is_desktop;
     int latency_ms; /* < 0 if unknown */

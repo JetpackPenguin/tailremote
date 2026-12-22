@@ -60,16 +60,6 @@ static void format_peer_url(const tr_ts_peer_t *tp, char *out, size_t cap) {
     }
 }
 
-static void format_network_path(const tr_ts_peer_t *tp, char *out, size_t cap) {
-    if (tp->cur_addr[0]) {
-        snprintf(out, cap, "direct");
-    } else if (tp->relay[0]) {
-        snprintf(out, cap, "relay:%s", tp->relay);
-    } else if (cap > 0) {
-        out[0] = '\0';
-    }
-}
-
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -156,7 +146,7 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
         dst->available = true;
         dst->viewing = viewing;
         dst->latency_ms = it->latency_ms;
-        format_network_path(&m->ts_peer, dst->network_path, sizeof(dst->network_path));
+        tr_tailscale_format_peer_path(&m->ts_peer, dst->network_path, sizeof(dst->network_path));
         snprintf(dst->last_seen, sizeof(dst->last_seen), "%s", m->ts_peer.last_seen);
 
         const tr_jv_t *lan = tr_jv_get(root, "lan");

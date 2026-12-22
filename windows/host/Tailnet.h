@@ -246,7 +246,7 @@ inline std::string resolvePeerDisplayName(
 bool isTailscaleInstalled();
 bool tailscale(std::wstring args, std::string& out, std::string& err, TailnetErrKind* kindOut = nullptr);
 struct TailnetPeer {
-    std::string id, name, hostName, dns, os, curAddr, relay, url, deviceType, lastSeen;
+    std::string id, name, hostName, dns, os, curAddr, peerRelay, relay, url, deviceType, lastSeen;
     bool online = true;
     bool active = false;
     bool available = true;
@@ -255,7 +255,25 @@ struct TailnetPeer {
     std::string networkPath;
     std::vector<std::string> ips;
     std::vector<LanInterface> lan;
-    std::string activeNetworkPath() const;
+
+    static std::string trimPathField(const std::string& s) {
+        const size_t a = s.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return {};
+        const size_t b = s.find_last_not_of(" \t\r\n");
+        return s.substr(a, b - a + 1);
+    }
+
+    std::string networkPathValue() const {
+        if (!trimPathField(curAddr).empty()) return "direct";
+        if (!trimPathField(peerRelay).empty()) return "peer-relay";
+        if (auto r = trimPathField(relay); !r.empty()) return "relay:" + r;
+        return {};
+    }
+
+    std::string activeNetworkPath() const {
+        auto path = networkPathValue();
+        return (!active && path.rfind("relay:", 0) == 0) ? std::string{} : path;
+    }
 };
 struct Tailnet {
     std::string authority, ip, error;

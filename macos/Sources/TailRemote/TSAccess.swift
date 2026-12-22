@@ -111,6 +111,7 @@ struct TSAccess: Sendable {
         let Active: Bool?
         let TailscaleIPs: [String]?
         let CurAddr: String?
+        let PeerRelay: String?
         let Relay: String?
         let LastSeen: String?
 
@@ -127,6 +128,7 @@ struct TSAccess: Sendable {
             self.Active = JSONObject.bool(dict, "Active")
             self.TailscaleIPs = dict["TailscaleIPs"] as? [String]
             self.CurAddr = dict["CurAddr"] as? String
+            self.PeerRelay = dict["PeerRelay"] as? String
             self.Relay = dict["Relay"] as? String
             self.LastSeen = dict["LastSeen"] as? String
         }
@@ -140,6 +142,9 @@ struct TSAccess: Sendable {
             if let cur = CurAddr?.trimmingCharacters(in: .whitespacesAndNewlines), !cur.isEmpty {
                 return "direct"
             }
+            if let peerRelay = PeerRelay?.trimmingCharacters(in: .whitespacesAndNewlines), !peerRelay.isEmpty {
+                return "peer-relay"
+            }
             if let relay = Relay?.trimmingCharacters(in: .whitespacesAndNewlines), !relay.isEmpty {
                 return "relay:\(relay)"
             }
@@ -148,13 +153,8 @@ struct TSAccess: Sendable {
 
         /// Path reported for peer list display.
         var activeNetworkPath: String? {
-            if let cur = CurAddr?.trimmingCharacters(in: .whitespacesAndNewlines), !cur.isEmpty {
-                return "direct"
-            }
-            if Active == true, let relay = Relay?.trimmingCharacters(in: .whitespacesAndNewlines), !relay.isEmpty {
-                return "relay:\(relay)"
-            }
-            return nil
+            guard let path = networkPath else { return nil }
+            return (Active != true && path.hasPrefix("relay:")) ? nil : path
         }
     }
 

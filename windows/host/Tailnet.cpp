@@ -114,20 +114,6 @@ bool tailscale(std::wstring args, std::string& output, std::string& err, Tailnet
     return true;
 }
 
-std::string TailnetPeer::activeNetworkPath() const {
-    auto trim = [](const std::string& s) -> std::string {
-        size_t a = s.find_first_not_of(" \t\r\n");
-        if (a == std::string::npos) return {};
-        size_t b = s.find_last_not_of(" \t\r\n");
-        return s.substr(a, b - a + 1);
-    };
-    if (!trim(curAddr).empty()) return "direct";
-    if (active) {
-        if (auto r = trim(relay); !r.empty()) return "relay:" + r;
-    }
-    return {};
-}
-
 TailnetResult readTailnet() {
     TailnetResult out;
     std::string raw;
@@ -184,6 +170,7 @@ TailnetResult readTailnet() {
         peer.dns = name;
         peer.os = node.str("OS");
         peer.curAddr = node.str("CurAddr");
+        peer.peerRelay = node.str("PeerRelay");
         peer.relay = node.str("Relay");
         peer.lastSeen = node.str("LastSeen");
         peer.online = node.boolean("Online", false);

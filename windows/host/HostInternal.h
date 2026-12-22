@@ -67,8 +67,7 @@ inline PeerNetworkInfo lookupPeerNetworkInfo(const std::vector<TailnetPeer>& pee
         for (const auto& ip : peer.ips) {
             if (ip == owner) {
                 out.peerId = peer.id;
-                if (!peer.curAddr.empty()) out.networkPath = "direct";
-                else if (!peer.relay.empty()) out.networkPath = "relay:" + peer.relay;
+                out.networkPath = peer.networkPathValue();
                 return out;
             }
         }

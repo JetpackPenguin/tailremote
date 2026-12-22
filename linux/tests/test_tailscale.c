@@ -114,6 +114,19 @@ int main(void) {
         "      \"OS\": \"macOS\",\n"
         "      \"TailscaleIPs\": [\"100.64.0.11\"],\n"
         "      \"CurAddr\": \"192.168.1.5:41641\",\n"
+        "      \"PeerRelay\": \"198.51.100.1:41641:vni:123\",\n"
+        "      \"Relay\": \"tok\",\n"
+        "      \"Online\": true\n"
+        "    },\n"
+        "    \"peer2\": {\n"
+        "      \"ID\": \"p2\",\n"
+        "      \"HostName\": \"relay-box\",\n"
+        "      \"DNSName\": \"relay-box.tailnet.ts.net.\",\n"
+        "      \"OS\": \"linux\",\n"
+        "      \"TailscaleIPs\": [\"100.64.0.12\"],\n"
+        "      \"CurAddr\": \"\",\n"
+        "      \"PeerRelay\": \"198.51.100.1:41641:vni:123\",\n"
+        "      \"Relay\": \"fra\",\n"
         "      \"Online\": true\n"
         "    }\n"
         "  }\n"
@@ -128,9 +141,14 @@ int main(void) {
     CHECK(strcmp(st.dns, "arch-box.tailnet.ts.net") == 0);
     CHECK(strcmp(st.ipv4, "100.64.0.10") == 0);
     CHECK(strcmp(st.url, "https://arch-box.tailnet.ts.net:7443") == 0);
-    CHECK(st.peer_count == 1);
+    CHECK(st.peer_count == 2);
     CHECK(strcmp(st.peers[0].hostname, "laptop") == 0);
     CHECK(st.peers[0].online);
+    char peer_path[96] = {0};
+    CHECK(tr_tailscale_peer_network_path(&st, "100.64.0.11", peer_path, sizeof(peer_path)));
+    CHECK(strcmp(peer_path, "direct") == 0);
+    CHECK(tr_tailscale_peer_network_path(&st, "100.64.0.12", peer_path, sizeof(peer_path)));
+    CHECK(strcmp(peer_path, "peer-relay") == 0);
     unlink(path);
 
     /* 2. Malformed stdout, exit 0 */

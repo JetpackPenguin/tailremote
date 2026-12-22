@@ -19,6 +19,7 @@ typedef struct {
     char ipv4[64];
     char ipv6[64];
     char cur_addr[128];
+    char peer_relay[128];
     char relay[64];
     char last_seen[64];
     int64_t last_seen_epoch;
@@ -59,7 +60,10 @@ int tr_tailscale_serve_start(uint16_t local_port, uint16_t https_port, char *err
 int tr_tailscale_serve_stop(uint16_t https_port);
 bool tr_tailscale_serve_is_active(uint16_t https_port);
 
-/* Look up peer network path ("direct" or "relay:<region>") for an IPv4/IPv6 peer IP. */
+/* Format peer network path ("direct", "peer-relay", or "relay:<region>"). */
+bool tr_tailscale_format_peer_path(const tr_ts_peer_t *peer, char *out, size_t out_cap);
+
+/* Look up peer network path ("direct", "peer-relay", or "relay:<region>") for an IPv4/IPv6 peer IP. */
 bool tr_tailscale_peer_network_path(const tr_ts_status_t *st, const char *peer_ip,
                                     char *out, size_t out_cap);
 

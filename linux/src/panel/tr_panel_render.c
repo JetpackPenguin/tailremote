@@ -393,10 +393,14 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
                 char sub[96];
                 if (peer->latency_ms >= 0 && peer->is_relayed && peer->relay[0]) {
                     snprintf(sub, sizeof(sub), "%d ms · DERP (%s)", peer->latency_ms, peer->relay);
+                } else if (peer->latency_ms >= 0 && peer->is_peer_relay) {
+                    snprintf(sub, sizeof(sub), "%d ms · Peer relay", peer->latency_ms);
                 } else if (peer->latency_ms >= 0) {
                     snprintf(sub, sizeof(sub), "%d ms", peer->latency_ms);
                 } else if (peer->is_relayed && peer->relay[0]) {
                     snprintf(sub, sizeof(sub), "DERP (%s)", peer->relay);
+                } else if (peer->is_peer_relay) {
+                    snprintf(sub, sizeof(sub), "Peer relay");
                 } else {
                     snprintf(sub, sizeof(sub), "Online");
                 }

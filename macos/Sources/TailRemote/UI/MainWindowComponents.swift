@@ -551,6 +551,7 @@ final class PeerRow {
 
         let isViewing = peer.available && peer.viewing && !incoming
         let isRelayed = peer.networkPath?.hasPrefix("relay:") == true
+        let isPeerRelay = peer.networkPath == "peer-relay"
         let relayRegion = isRelayed
             ? String(peer.networkPath!.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
             : ""
@@ -573,9 +574,12 @@ final class PeerRow {
         } else if let ms = peer.latencyMs {
             baseSubtitle = "\(ms) ms"
         } else {
-            baseSubtitle = isRelayed ? "" : lang.t("devices.online")
+            baseSubtitle = (isRelayed || isPeerRelay) ? "" : lang.t("devices.online")
         }
         let relayText = baseSubtitle.isEmpty ? relayTag : "\(baseSubtitle) · \(relayTag)"
+        let directText = isPeerRelay
+            ? (baseSubtitle.isEmpty ? "Peer relay" : "\(baseSubtitle) · Peer relay")
+            : baseSubtitle
 
         badge.configure(
             symbol: peer.deviceType == "desktop" ? "desktopcomputer" : "laptopcomputer",
@@ -615,7 +619,7 @@ final class PeerRow {
         } else {
             directBars.content = .signalBars(active: signalBarCount(isRelayed: false, latencyMs: peer.latencyMs), isRelayed: false)
             directLabel.textColor = isViewing ? HubTheme.successGreen : .secondaryLabelColor
-            directLabel.stringValue = baseSubtitle
+            directLabel.stringValue = directText
             mode = .direct
         }
         statusLabel.toolTip = statusToolTip

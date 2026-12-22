@@ -13,6 +13,7 @@ globalThis.sessionStorage ??= { getItem: () => null, setItem() {}, removeItem() 
 
 const { summarizeRtcStats, readInboundVideoDiag } = await import('../web/session.js');
 const { resolveHostCaptureCause } = await import('../web/overlay.js');
+const { formatNetworkPath } = await import('../web/panel-stream.js');
 
 test('summarizeRtcStats formats succeeded pair and redacts IP addresses and ports', () => {
   const report = new Map([
@@ -77,4 +78,13 @@ test('resolveHostCaptureCause maps session-locked and ignores unrelated status',
   assert.equal(cause?.rawError, 'BitBlt desktop (HRESULT 0x80070006)');
   assert.equal(resolveHostCaptureCause({ lastSessionError: 'BitBlt desktop (HRESULT 0x80070006)' }), null);
   assert.equal(resolveHostCaptureCause(null), null);
+});
+
+test('formatNetworkPath maps direct, peer-relay, DERP, and empty values', () => {
+  assert.equal(formatNetworkPath('direct'), 'Direct');
+  assert.equal(formatNetworkPath('peer-relay'), 'Peer relay');
+  assert.equal(formatNetworkPath('relay:tok'), 'DERP (tok)');
+  assert.equal(formatNetworkPath('relay:'), 'DERP');
+  assert.equal(formatNetworkPath(''), '');
+  assert.equal(formatNetworkPath('unknown'), '');
 });
