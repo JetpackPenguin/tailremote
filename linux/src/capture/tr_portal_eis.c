@@ -29,11 +29,16 @@ bool tr_portal_eis_open(tr_portal_session_t *ps) {
     if (r >= 0 && sd_bus_message_read(reply, "h", &fd) > 0)
         fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     sd_bus_message_unref(reply);
-    if (fd < 0) return false;
-    return ei_setup_backend_fd(ps->eis, fd) == 0;
+    if (fd >= 0) {
+        if (ei_setup_backend_fd(ps->eis, fd) == 0) return true;
+        close(fd);
+    }
+    ps->eis = ei_unref(ps->eis);
+    return false;
 }
 
 static struct ei_region *mapped_region(tr_portal_session_t *ps, struct ei_device *device) {
+    if (!ps->mapping_id[0]) return NULL;
     for (size_t i = 0;; ++i) {
         struct ei_region *region = ei_device_get_region(device, i);
         if (!region) return NULL;

@@ -458,6 +458,22 @@ static int portal_step_open_pw_remote(sd_bus *bus, const char *session_handle) {
     return dup_fd;
 }
 
+static bool portal_uses_mutter(sd_bus *bus) {
+#ifndef TAILREMOTE_HAS_LIBEI
+    (void)bus;
+    return false;
+#else
+    sd_bus_message *reply = NULL;
+    int owned = 0;
+    int r = sd_bus_call_method(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                               "org.freedesktop.DBus", "NameHasOwner", NULL, &reply,
+                               "s", "org.gnome.Mutter.RemoteDesktop");
+    if (r >= 0) r = sd_bus_message_read(reply, "b", &owned);
+    sd_bus_message_unref(reply);
+    return r > 0 && owned;
+#endif
+}
+
 static int on_portal_session_closed(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
     (void)m;
     (void)ret_err;
@@ -591,9 +607,13 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
         return NULL;
     }
 
-    if (virtual_display && !tr_portal_eis_open(ps)) {
-        tr_portal_session_unref(ps);
-        return NULL;
+    if (virtual_display) {
+        if (!tr_portal_eis_open(ps)) {
+            tr_portal_session_unref(ps);
+            return NULL;
+        }
+    } else if (portal_uses_mutter(bus)) {
+        (void)tr_portal_eis_open(ps);
     }
     tr_portal_monitor_start(ps);
     return ps;

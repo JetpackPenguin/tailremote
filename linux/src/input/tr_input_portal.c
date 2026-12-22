@@ -51,8 +51,8 @@ void tr_input_portal_norm_to_stream(double norm_x, double norm_y,
 
     double w = (stream_w > 0u) ? (double)stream_w : 1920.0;
     double h = (stream_h > 0u) ? (double)stream_h : 1080.0;
-    if (out_x) *out_x = norm_x * w;
-    if (out_y) *out_y = norm_y * h;
+    if (out_x) *out_x = fmin(norm_x * w, w - 1.0);
+    if (out_y) *out_y = fmin(norm_y * h, h - 1.0);
 }
 
 uint32_t tr_input_portal_codepoint_to_keysym(uint32_t cp) {
