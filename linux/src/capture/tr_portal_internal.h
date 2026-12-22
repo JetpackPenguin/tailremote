@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tr_portal_session.h"
+#include "tr_capture.h"
 #include "input/tr_input_xkb.h"
 
 #include <pthread.h>
@@ -37,6 +38,26 @@ enum tr_eis_device {
     TR_EIS_DEVICE_COUNT,
 };
 
+typedef struct {
+    uint32_t node_id, width, height, source_type;
+    char id[64];
+    atomic_uint_fast64_t input_size;
+    uint32_t output_global_name;
+    bool unavailable;
+    bool has_logical_size;
+    bool has_pos;
+    int32_t pos_x, pos_y;
+    char mapping_id[128];
+    tr_display_t display;
+    struct ei_device *eis_device;
+} tr_portal_stream_t;
+
+typedef struct {
+    atomic_int refs;
+    tr_portal_session_t *session;
+    const tr_portal_stream_t *stream;
+} tr_portal_route_t;
+
 struct tr_portal_session {
     struct tr_portal_session_base base;
     atomic_int refcount;
@@ -45,9 +66,12 @@ struct tr_portal_session {
     pthread_mutex_t monitor_join_mu;
     atomic_bool open;
     bool is_virtual;
+    bool uses_mutter;
     bool revoked;
     bool closed_notified;
     char session_handle[256];
+    tr_portal_stream_t *streams;
+    size_t stream_count;
     char mapping_id[128];
     bool has_stream_pos;
     int32_t stream_x;
@@ -84,12 +108,9 @@ typedef struct tr_portal_output_info {
     int32_t logical_h;
 } tr_portal_output_info_t;
 
-int tr_portal_match_output(const tr_portal_output_info_t *outputs,
-                           int count,
-                           const char *mapping_id,
-                           bool has_pos,
-                           int32_t pos_x,
-                           int32_t pos_y);
+void tr_portal_match_streams(const tr_portal_stream_t *streams, size_t stream_count,
+                             const tr_portal_output_info_t *outputs, int count,
+                             int *matches);
 
 bool tr_portal_token_load_at(const char *path, char *out, size_t cap);
 bool tr_portal_token_save_at(const char *path, const char *token);
@@ -101,12 +122,15 @@ void tr_portal_monitor_stop(tr_portal_session_t *ps);
 void tr_portal_session_notify_closed(tr_portal_session_t *ps);
 
 #ifdef TAILREMOTE_HAS_SDBUS
+void tr_portal_parse_streams(sd_bus_message *m, tr_portal_stream_t **streams, size_t *count);
 extern const tr_portal_input_ops_t tr_portal_sdbus_input_ops;
 #endif
+
+void tr_portal_stream_size(tr_portal_session_t *ps, const tr_portal_stream_t *stream, uint32_t *w, uint32_t *h);
 
 bool tr_portal_eis_open(tr_portal_session_t *ps);
 void tr_portal_eis_close(tr_portal_session_t *ps);
 void tr_portal_eis_dispatch(tr_portal_session_t *ps);
 int tr_portal_eis_fd(tr_portal_session_t *ps);
-int tr_portal_eis_input(tr_portal_session_t *ps, enum tr_portal_input op,
+int tr_portal_eis_input(tr_portal_session_t *ps, const tr_portal_stream_t *stream, enum tr_portal_input op,
                         double x, double y, int32_t code, uint32_t state);

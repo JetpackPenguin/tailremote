@@ -98,6 +98,8 @@ void tr_capture_disable_dmabuf(tr_capture_t *cap);
 void tr_capture_request_settle(tr_capture_t *cap);
 int tr_capture_get_drm_render_idx(const tr_capture_t *cap);
 struct tr_portal_session *tr_capture_get_portal_session(tr_capture_t *cap);
+const char *tr_capture_get_display_id(const tr_capture_t *cap);
+uint32_t tr_capture_get_portal_node(tr_capture_t *cap);
 void tr_capture_destroy(tr_capture_t *cap);
 
 #ifdef __cplusplus

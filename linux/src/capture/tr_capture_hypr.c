@@ -462,19 +462,23 @@ int tr_capture_start(tr_capture_t *cap) {
     if (tr_capture_detect_backend() == TR_CAPTURE_BACKEND_PORTAL) {
         bool want_virtual = tr_portal_virtual_is_id(cap->display_id);
         uint32_t req_w = 0u, req_h = 0u;
+        tr_display_t outputs[16];
+        int output_count = tr_capture_list_displays(outputs, 16);
         tr_portal_session_t *ps = want_virtual
             ? tr_portal_virtual_acquire(&req_w, &req_h)
-            : tr_portal_session_open(atomic_load(&cap->show_cursor));
+            : tr_portal_physical_acquire(atomic_load(&cap->show_cursor), outputs, output_count);
         if (!ps) {
             atomic_store(&cap->active, false);
             return -1;
         }
+        cap->portal_node_id = want_virtual ? tr_portal_session_stream_node_id(ps)
+            : tr_portal_session_display_node(ps, cap->display_id, sizeof(cap->display_id));
         tr_capture_pw_t *pw = tr_capture_pw_create_ex(
-            ps, req_w, req_h, atomic_load(&cap->target_fps), atomic_load(&cap->dmabuf_disabled),
+            ps, cap->portal_node_id, req_w, req_h, atomic_load(&cap->target_fps), atomic_load(&cap->dmabuf_disabled),
             atomic_load(&cap->show_cursor), on_portal_frame, cap);
         if (!pw) {
             if (!want_virtual) {
-                tr_portal_session_close(ps);
+                tr_portal_physical_release(ps);
             }
             tr_portal_session_unref(ps);
             atomic_store(&cap->active, false);
@@ -511,7 +515,7 @@ void tr_capture_stop(tr_capture_t *cap) {
         }
         if (cap->portal_session) {
             if (!cap->portal_is_virtual) {
-                tr_portal_session_close(cap->portal_session);
+                tr_portal_physical_release(cap->portal_session);
             }
             tr_portal_session_unref(cap->portal_session);
             cap->portal_session = NULL;
@@ -593,6 +597,14 @@ int tr_capture_get_drm_render_idx(const tr_capture_t *cap) {
         return 0;
     }
     return atomic_load(&cap->selected_render_idx);
+}
+
+const char *tr_capture_get_display_id(const tr_capture_t *cap) {
+    return cap ? cap->display_id : "";
+}
+
+uint32_t tr_capture_get_portal_node(tr_capture_t *cap) {
+    return cap ? cap->portal_node_id : 0;
 }
 
 struct tr_portal_session *tr_capture_get_portal_session(tr_capture_t *cap) {

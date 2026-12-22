@@ -341,7 +341,10 @@ static void test_cursor_metadata(void) {
 }
 #endif
 
+void test_portal_streams(void);
+
 int main(void) {
+    test_portal_streams();
 #ifdef TAILREMOTE_HAS_PIPEWIRE
     test_cursor_metadata();
     test_hdr_negotiation();

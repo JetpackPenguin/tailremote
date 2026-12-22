@@ -396,7 +396,8 @@ int tr_capture_list_displays(tr_display_t *out, int max_out) {
             return n;
         }
     }
-    int n = list_displays_wayland(out, max_out);
+    int n = tr_portal_physical_displays(out, max_out);
+    if (n < 0) n = list_displays_wayland(out, max_out);
     if (n >= 0 && n < max_out && tr_capture_detect_backend() == TR_CAPTURE_BACKEND_PORTAL) {
         int32_t vw = 0, vh = 0, vfps = 60;
         float vscale = 1.0f;

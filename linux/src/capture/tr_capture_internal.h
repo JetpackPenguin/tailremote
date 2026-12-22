@@ -173,6 +173,7 @@ struct tr_capture {
 
     bool                 use_portal;
     bool                 portal_is_virtual;
+    uint32_t             portal_node_id;
     tr_portal_session_t *portal_session;
     tr_capture_pw_t     *pw_cap;
 };

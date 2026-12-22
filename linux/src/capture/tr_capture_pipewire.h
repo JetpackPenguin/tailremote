@@ -124,7 +124,7 @@ tr_capture_pw_t *tr_capture_pw_create(tr_portal_session_t *portal,
                                       tr_frame_cb on_frame,
                                       void *userdata);
 
-tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
+tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t node_id,
                                          uint32_t req_width,
                                          uint32_t req_height,
                                          int target_fps,

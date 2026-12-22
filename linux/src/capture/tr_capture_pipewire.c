@@ -204,7 +204,7 @@ static void on_stream_param_changed(void *userdata, uint32_t id, const struct sp
         tr_portal_session_set_logical_size(pw->portal, pw->width, pw->height);
         tr_portal_virtual_update_actual_size(pw->portal, pw->width, pw->height);
     } else {
-        tr_portal_session_update_stream_size(pw->portal, pw->width, pw->height);
+        tr_portal_session_update_node_size(pw->portal, pw->node_id, pw->width, pw->height);
     }
     update_buffer_params_locked(pw);
 }
@@ -366,7 +366,7 @@ static const struct pw_stream_events k_pw_stream_events = {
     .process       = on_stream_process,
 };
 
-tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
+tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t node_id,
                                          uint32_t req_width,
                                          uint32_t req_height,
                                          int target_fps,
@@ -377,7 +377,6 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     if (!portal || !on_frame) {
         return NULL;
     }
-    uint32_t node_id = tr_portal_session_stream_node_id(portal);
     if (node_id == 0u) {
         return NULL;
     }
@@ -404,6 +403,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     pthread_condattr_destroy(&cattr);
 
     pw->portal     = tr_portal_session_ref(portal);
+    pw->node_id = node_id;
     pw->req_width  = req_width;
     pw->req_height = req_height;
     atomic_init(&pw->target_fps, target_fps > 0 ? target_fps : 60);
@@ -523,7 +523,7 @@ tr_capture_pw_t *tr_capture_pw_create(tr_portal_session_t *portal,
                                       bool show_cursor,
                                       tr_frame_cb on_frame,
                                       void *userdata) {
-    return tr_capture_pw_create_ex(portal, 0u, 0u, target_fps,
+    return tr_capture_pw_create_ex(portal, tr_portal_session_stream_node_id(portal), 0u, 0u, target_fps,
                                    dmabuf_disabled, show_cursor, on_frame, userdata);
 }
 
@@ -742,17 +742,17 @@ void tr_capture_pw_destroy(tr_capture_pw_t *pw) {
 
 #else
 
-tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t req_width,
+tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal, uint32_t node_id, uint32_t req_width,
                                          uint32_t req_height, int target_fps, bool dmabuf_disabled,
                                          bool show_cursor, tr_frame_cb on_frame, void *userdata) {
-    (void)portal; (void)req_width; (void)req_height; (void)target_fps;
+    (void)node_id; (void)portal; (void)req_width; (void)req_height; (void)target_fps;
     (void)dmabuf_disabled; (void)show_cursor; (void)on_frame; (void)userdata;
     return NULL;
 }
 tr_capture_pw_t *tr_capture_pw_create(tr_portal_session_t *portal, int target_fps,
                                       bool dmabuf_disabled, bool show_cursor,
                                       tr_frame_cb on_frame, void *userdata) {
-    return tr_capture_pw_create_ex(portal, 0u, 0u, target_fps, dmabuf_disabled,
+    return tr_capture_pw_create_ex(portal, tr_portal_session_stream_node_id(portal), 0u, 0u, target_fps, dmabuf_disabled,
                                    show_cursor, on_frame, userdata);
 }
 tr_capture_pw_t *tr_capture_pw_ref(tr_capture_pw_t *pw) { return pw; }

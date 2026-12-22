@@ -37,13 +37,13 @@ bool tr_portal_eis_open(tr_portal_session_t *ps) {
     return false;
 }
 
-static struct ei_region *mapped_region(tr_portal_session_t *ps, struct ei_device *device) {
-    if (!ps->mapping_id[0]) return NULL;
+static struct ei_region *mapped_region(const char *mapping_id, struct ei_device *device) {
+    if (!mapping_id[0]) return NULL;
     for (size_t i = 0;; ++i) {
         struct ei_region *region = ei_device_get_region(device, i);
         if (!region) return NULL;
         const char *id = ei_region_get_mapping_id(region);
-        if (id && strcmp(id, ps->mapping_id) == 0) return region;
+        if (id && strcmp(id, mapping_id) == 0) return region;
     }
 }
 
@@ -70,6 +70,10 @@ static void load_keymap(tr_portal_session_t *ps, struct ei_device *device) {
 }
 
 static void drop_device(tr_portal_session_t *ps, struct ei_device *device) {
+    for (size_t i = 0; i < ps->stream_count; ++i) {
+        if (ps->streams[i].eis_device == device)
+            ps->streams[i].eis_device = ei_device_unref(device);
+    }
     for (size_t i = 0; i < TR_EIS_DEVICE_COUNT; ++i) {
         if (ps->eis_devices[i] == device)
             ps->eis_devices[i] = ei_device_unref(ps->eis_devices[i]);
@@ -90,7 +94,13 @@ void tr_portal_eis_dispatch(tr_portal_session_t *ps) {
             break;
         case EI_EVENT_DEVICE_RESUMED: {
             bool absolute = ei_device_has_capability(device, EI_DEVICE_CAP_POINTER_ABSOLUTE);
-            bool matches = absolute && mapped_region(ps, device);
+            bool matches = false;
+            for (size_t i = 0; absolute && i < ps->stream_count; ++i) {
+                if (!mapped_region(ps->streams[i].mapping_id, device)) continue;
+                if (ps->streams[i].eis_device) ei_device_unref(ps->streams[i].eis_device);
+                ps->streams[i].eis_device = ei_device_ref(device);
+                matches = true;
+            }
             bool retained = false;
             for (size_t i = 0; i < TR_EIS_DEVICE_COUNT; ++i) {
                 if (!ei_device_has_capability(device, capabilities[i])) continue;
@@ -203,19 +213,22 @@ static int send_keysym(tr_portal_session_t *ps, struct ei_device *device, uint32
     return 0;
 }
 
-int tr_portal_eis_input(tr_portal_session_t *ps, enum tr_portal_input op,
+int tr_portal_eis_input(tr_portal_session_t *ps, const tr_portal_stream_t *stream, enum tr_portal_input op,
                         double x, double y, int32_t code, uint32_t state) {
     tr_portal_eis_dispatch(ps);
     enum tr_eis_device slot = op == TR_PORTAL_ABSOLUTE ? TR_EIS_ABSOLUTE :
         op == TR_PORTAL_RELATIVE ? TR_EIS_RELATIVE : op == TR_PORTAL_BUTTON ? TR_EIS_BUTTON :
         op == TR_PORTAL_SCROLL || op == TR_PORTAL_DISCRETE ? TR_EIS_SCROLL : TR_EIS_KEYBOARD;
     struct ei_device *device = ps->eis_devices[slot];
+    if (slot != TR_EIS_KEYBOARD && stream->eis_device &&
+        ei_device_has_capability(stream->eis_device, capabilities[slot]))
+        device = stream->eis_device;
     if (!device) return -1;
     switch (op) {
     case TR_PORTAL_ABSOLUTE: {
         uint32_t w, h;
-        tr_portal_session_stream_size(ps, &w, &h);
-        struct ei_region *region = mapped_region(ps, device);
+        tr_portal_stream_size(ps, stream, &w, &h);
+        struct ei_region *region = mapped_region(stream->mapping_id, device);
         if (!w || !h || !region) return -1;
         double rw = ei_region_get_width(region), rh = ei_region_get_height(region);
         double rx = ei_region_get_x(region) + fmax(0, fmin(x / w * rw, rw - 1));
@@ -250,6 +263,9 @@ void tr_portal_eis_close(tr_portal_session_t *ps) {
     for (size_t i = 0; i < TR_EIS_DEVICE_COUNT; ++i) {
         if (ps->eis_devices[i]) drop_device(ps, ps->eis_devices[i]);
     }
+    for (size_t i = 0; i < ps->stream_count; ++i) {
+        if (ps->streams[i].eis_device) drop_device(ps, ps->streams[i].eis_device);
+    }
     if (ps->eis) ps->eis = ei_unref(ps->eis);
     tr_xkb_destroy(&ps->eis_xkb);
 }
@@ -258,8 +274,8 @@ bool tr_portal_eis_open(tr_portal_session_t *ps) { (void)ps; return false; }
 void tr_portal_eis_close(tr_portal_session_t *ps) { (void)ps; }
 void tr_portal_eis_dispatch(tr_portal_session_t *ps) { (void)ps; }
 int tr_portal_eis_fd(tr_portal_session_t *ps) { (void)ps; return -1; }
-int tr_portal_eis_input(tr_portal_session_t *ps, enum tr_portal_input op,
+int tr_portal_eis_input(tr_portal_session_t *ps, const tr_portal_stream_t *stream, enum tr_portal_input op,
                         double x, double y, int32_t code, uint32_t state) {
-    (void)ps; (void)op; (void)x; (void)y; (void)code; (void)state; return -1;
+    (void)ps; (void)stream; (void)op; (void)x; (void)y; (void)code; (void)state; return -1;
 }
 #endif

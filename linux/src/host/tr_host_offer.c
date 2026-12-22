@@ -112,7 +112,8 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     }
 
     const char *offer_sdp = tr_jv_str(tr_jv_get(body, "sdp"), NULL);
-    const char *display_id = tr_jv_str(tr_jv_get(body, "displayID"), NULL);
+    const char *display_id = tr_jv_str(tr_jv_get(body, "displayId"),
+        tr_jv_str(tr_jv_get(body, "displayID"), NULL));
     if (!offer_sdp || !offer_sdp[0] || !display_id || !display_id[0]) {
         tr_json_free(body);
         tailhttp_send_error(conn, 400, "Missing sdp or displayID", NULL, false);
@@ -401,12 +402,14 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     }
     pthread_mutex_lock(&s->media_mu);
     s->cap = new_cap;
+    snprintf(s->display_id, sizeof(s->display_id), "%s", tr_capture_get_display_id(new_cap));
     if (atomic_load(&s->connected)) {
         tr_capture_request_settle(new_cap);
     }
     pthread_mutex_unlock(&s->media_mu);
     if (s->input) {
-        tr_input_set_portal_session(s->input, tr_capture_get_portal_session(new_cap));
+        tr_input_set_portal_stream(s->input, tr_capture_get_portal_session(new_cap),
+                                       tr_capture_get_portal_node(new_cap));
     }
 
     if (want_audio && rstats.audio_enabled) {

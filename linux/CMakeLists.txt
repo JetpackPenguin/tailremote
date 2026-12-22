@@ -153,6 +153,8 @@ set(TR_LINUX_SOURCES
   src/capture/tr_capture_wayland.c
   src/capture/tr_capture_wayland_dmabuf.c
   src/capture/tr_portal_session.c
+  src/capture/portal/tr_portal_stream_parse.c
+  src/capture/portal/tr_portal_streams.c
   src/capture/tr_portal_virtual.c
   src/capture/tr_portal_monitor.c
   src/capture/tr_portal_eis.c
@@ -492,7 +494,10 @@ if(BUILD_TESTING)
     tests/test_portal_pipewire.c
     tests/contracts/test_hdr_negotiation.c
     tests/contracts/test_hdr_cursor.c
+    tests/contracts/test_portal_streams.c
     src/capture/tr_portal_session.c
+    src/capture/portal/tr_portal_stream_parse.c
+    src/capture/portal/tr_portal_streams.c
     src/capture/tr_portal_virtual.c
     src/capture/tr_portal_monitor.c
     src/capture/tr_portal_eis.c

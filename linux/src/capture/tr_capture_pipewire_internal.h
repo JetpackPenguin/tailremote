@@ -8,6 +8,7 @@
 struct tr_capture_pw {
     atomic_int refcount;
     tr_portal_session_t *portal;
+    uint32_t node_id;
     atomic_int target_fps;
     tr_frame_cb on_frame;
     void *userdata;

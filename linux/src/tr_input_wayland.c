@@ -373,13 +373,19 @@ void tr_input_set_output(tr_input_t *in, const char *display_id) {
 }
 
 void tr_input_set_portal_session(tr_input_t *in, struct tr_portal_session *portal) {
+    tr_input_set_portal_stream(in, portal, tr_portal_session_stream_node_id(portal));
+}
+
+void tr_input_set_portal_stream(tr_input_t *in, struct tr_portal_session *portal, uint32_t node) {
     if (!in) {
         return;
     }
     pthread_mutex_lock(&in->lock);
     if (portal) {
         const struct tr_portal_session_base *base = (const struct tr_portal_session_base *)portal;
-        tr_input_portal_attach(&in->portal, base->ops, portal);
+        void *route = tr_portal_session_create_route(portal, node);
+        tr_input_portal_attach(&in->portal, route ? base->ops : NULL, route);
+        if (route) base->ops->unref(route);
     } else {
         tr_input_portal_detach(&in->portal);
     }

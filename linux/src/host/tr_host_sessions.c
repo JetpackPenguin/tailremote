@@ -395,10 +395,12 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         pthread_mutex_unlock(&s->media_mu);
         if (s->input) {
             tr_input_set_output(s->input, s->display_id);
-            tr_input_set_portal_session(s->input, tr_capture_get_portal_session(new_cap));
+            tr_input_set_portal_stream(s->input, tr_capture_get_portal_session(new_cap),
+                                       tr_capture_get_portal_node(new_cap));
         }
         if (has_bitrate && s->rtc) tailrtc_set_bitrate_limits(s->rtc, 300000u, new_limit);
         atomic_store(&s->force_idr, true);
+        tr_capture_request_settle(new_cap);
         pthread_mutex_unlock(&host->mu);
         drain_inactive_capture(s, old_cap);
         tr_json_free(body);
@@ -522,6 +524,26 @@ static void apply_virtual_display_request(tr_host_t *host, tailhttp_conn_t *conn
 }
 
 void tr_host_handle_displays(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
+    if (strcmp(req->method, "GET") == 0 && strcmp(req->path, "/api/displays") == 0) {
+        tr_display_t displays[TR_MAX_DISPLAYS];
+        int count = tr_capture_list_displays(displays, TR_MAX_DISPLAYS);
+        tr_capture_backend_t backend = tr_capture_detect_backend();
+        tr_jb_t jb;
+        tr_jb_init(&jb, 1024);
+        tr_jb_obj_begin(&jb);
+        tr_jb_kv_arr_begin(&jb, "displays");
+        for (int i = 0; i < count; ++i)
+            tr_host_write_display_json(&jb, &displays[i],
+                tr_capture_display_hdr(&displays[i]) && tr_encoder_supports_hdr10(), backend);
+        tr_jb_arr_end(&jb);
+        tr_jb_obj_end(&jb);
+        size_t len;
+        char *json = tr_jb_take(&jb, &len);
+        tailhttp_send_json(conn, 200, json, len, NULL);
+        free(json);
+        return;
+    }
+
     if (strcmp(req->method, "POST") == 0 &&
         (strcmp(req->path, "/api/displays") == 0 || strcmp(req->path, "/api/displays/virtual") == 0)) {
         tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
