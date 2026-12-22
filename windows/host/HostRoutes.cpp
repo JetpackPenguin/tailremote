@@ -3,6 +3,7 @@
 #include "media/DesktopSync.h"
 #include "Service.h"
 #include "VirtualDisplay.h"
+#include "media/VirtualDisplayPolicy.h"
 #include "WakeOnLAN.h"
 #include "WinFs.h"
 #include <objbase.h>
@@ -626,8 +627,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         std::unique_lock modeLock(state.displayModeMutex);
         if (!vdd::isDriverInstalled()) {
             if (vdd::isProcessElevated()) {
-                int pxW = std::clamp(reqW * (hiDPI ? 2 : 1), 640, 5120) & ~1;
-                int pxH = std::clamp(reqH * (hiDPI ? 2 : 1), 480, 2880) & ~1;
+                int pxW = vdd::policy::virtualPixelSide(reqW, hiDPI, 640);
+                int pxH = vdd::policy::virtualPixelSide(reqH, hiDPI, 480);
                 auto inst = vdd::downloadAndInstallDriverSilent(pxW, pxH, true);
                 if (!inst.ok) {
                     {

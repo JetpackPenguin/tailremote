@@ -49,11 +49,12 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         return 0;
     }
 
-    tr_wol_cached_peer_t wol_updates[TR_WOL_MAX_CACHED_PEERS];
+    tr_wol_cached_peer_t *wol_updates = calloc(ts.peer_count, sizeof(*wol_updates));
     size_t wol_update_count = 0;
 
     tr_probe_meta_t *meta = calloc(ts.peer_count, sizeof(*meta));
     if (!meta) {
+        free(wol_updates);
         tr_ts_status_free(&ts);
         return 0;
     }
@@ -93,6 +94,8 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
     }
 
     if (stop_flag && atomic_load(stop_flag)) {
+        tr_wol_cache_free(wol_updates, wol_update_count);
+        free(wol_updates);
         free(items);
         free(meta);
         tr_ts_status_free(&ts);
@@ -159,7 +162,8 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
                      dev_type[0] ? dev_type : "desktop");
             entry.updated_at = (int64_t)time(NULL);
             size_t ln = tr_jv_len(lan);
-            for (size_t li = 0; li < ln && entry.lan_count < TR_WOL_MAX_PEER_LANS; ++li) {
+            entry.lans = calloc(ln, sizeof(*entry.lans));
+            for (size_t li = 0; entry.lans && li < ln; ++li) {
                 const tr_jv_t *item = tr_jv_at(lan, li);
                 if (!tr_jv_is_obj(item)) continue;
                 const char *raw_mac = tr_jv_str(tr_jv_get(item, "mac"), "");
@@ -175,12 +179,12 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
                          tr_jv_str(tr_jv_get(item, "subnet"), ""));
             }
             if (entry.lan_count > 0) {
-                dst->wol_lan_count = entry.lan_count;
-                memcpy(dst->wol_lans, entry.lans, entry.lan_count * sizeof(entry.lans[0]));
-                if (wol_update_count < TR_WOL_MAX_CACHED_PEERS) {
+                dst->wol_lan_count = entry.lan_count < TR_WOL_MAX_PEER_LANS ? entry.lan_count : TR_WOL_MAX_PEER_LANS;
+                memcpy(dst->wol_lans, entry.lans, dst->wol_lan_count * sizeof(entry.lans[0]));
+                if (wol_updates) {
                     wol_updates[wol_update_count++] = entry;
-                }
-            }
+                } else { free(entry.lans); }
+            } else { free(entry.lans); }
         }
         tr_json_free(root);
     }
@@ -190,8 +194,10 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
     if (wol_update_count > 0) {
         (void)tr_wol_cache_merge_and_save(wol_updates, wol_update_count);
     }
-    tr_wol_cached_peer_t wol_cache[TR_WOL_MAX_CACHED_PEERS];
-    size_t wol_count = tr_wol_cache_load(wol_cache, TR_WOL_MAX_CACHED_PEERS);
+    tr_wol_cache_free(wol_updates, wol_update_count);
+    free(wol_updates);
+    tr_wol_cached_peer_t *wol_cache = NULL;
+    size_t wol_count = tr_wol_cache_load_alloc(&wol_cache);
 
     /* Refresh Tailscale peer relay/address status after probing. */
     if (any_online && (!stop_flag || !atomic_load(stop_flag))) {
@@ -254,6 +260,8 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
         qsort(out_peers, out_count, sizeof(tr_panel_peer_t), compare_panel_peers);
     }
     tr_ts_status_free(&ts);
+    tr_wol_cache_free(wol_cache, wol_count);
+    free(wol_cache);
     return out_count;
 }
 

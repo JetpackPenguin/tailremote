@@ -64,7 +64,11 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     if (!atomic_load(&s->connected) || atomic_load(&s->tearing_down)) return;
 
     pthread_mutex_lock(&s->media_mu);
-    if (frame->hdr && !s->hdr_requested) { pthread_mutex_unlock(&s->media_mu); return; }
+    if (frame->source_cap != s->cap || !s->cap || atomic_load(&s->tearing_down) ||
+        (frame->hdr && !s->hdr_requested)) {
+        pthread_mutex_unlock(&s->media_mu);
+        return;
+    }
     if (frame->has_cursor_shape) tr_host_media_cursor_shape(s, frame->cursor_shape);
     bool congested = false;
     bool bitrate_updated = false;
@@ -415,6 +419,9 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
     if (!s) return;
     atomic_store(&s->tearing_down, true);
     atomic_store(&s->connected, false);
+    pthread_mutex_lock(&s->media_mu);
+    while (s->captures_draining > 0) pthread_cond_wait(&s->capture_idle, &s->media_mu);
+    pthread_mutex_unlock(&s->media_mu);
     if (s->audio) {
         tr_audio_stop(s->audio);
         tr_audio_destroy(s->audio);
@@ -448,6 +455,7 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
         s->enc = NULL;
     }
     pthread_mutex_unlock(&s->media_mu);
+    pthread_cond_destroy(&s->capture_idle);
     pthread_mutex_destroy(&s->media_mu);
     free(s);
 }

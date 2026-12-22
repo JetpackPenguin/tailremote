@@ -121,7 +121,7 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
     }
 
     size_t row_count = 0;
-    tr_wol_cached_peer_t wol_updates[TR_WOL_MAX_CACHED_PEERS];
+    tr_wol_cached_peer_t *wol_updates = calloc(job_count, sizeof(*wol_updates));
     size_t wol_update_count = 0;
 
     for (size_t i = 0; items && i < job_count && row_count < TR_DISCOVERY_MAX_PEERS; ++i) {
@@ -171,7 +171,8 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
             snprintf(entry.device_type, sizeof(entry.device_type), "%s", dst->device_type);
             entry.updated_at = (int64_t)time(NULL);
             size_t ln = tr_jv_len(lan);
-            for (size_t li = 0; li < ln && entry.lan_count < TR_WOL_MAX_PEER_LANS; ++li) {
+            entry.lans = calloc(ln, sizeof(*entry.lans));
+            for (size_t li = 0; entry.lans && li < ln; ++li) {
                 const tr_jv_t *item = tr_jv_at(lan, li);
                 if (!tr_jv_is_obj(item)) continue;
                 const char *raw_mac = tr_jv_str(tr_jv_get(item, "mac"), "");
@@ -191,10 +192,10 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
                 snprintf(dst->mac, sizeof(dst->mac), "%s", entry.lans[0].mac);
                 snprintf(dst->broadcast, sizeof(dst->broadcast), "%s", entry.lans[0].broadcast);
                 snprintf(dst->subnet, sizeof(dst->subnet), "%s", entry.lans[0].subnet);
-                if (wol_update_count < TR_WOL_MAX_CACHED_PEERS) {
+                if (wol_updates) {
                     wol_updates[wol_update_count++] = entry;
-                }
-            }
+                } else { free(entry.lans); }
+            } else { free(entry.lans); }
         }
         tr_json_free(root);
     }
@@ -204,6 +205,8 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
     if (wol_update_count > 0) {
         (void)tr_wol_cache_merge_and_save(wol_updates, wol_update_count);
     }
+    tr_wol_cache_free(wol_updates, wol_update_count);
+    free(wol_updates);
 
     return row_count;
 }
@@ -320,8 +323,8 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     memcpy(rows, cache->rows, row_count * sizeof(rows[0]));
     pthread_mutex_unlock(&cache->mu);
 
-    tr_wol_cached_peer_t wol_cache[TR_WOL_MAX_CACHED_PEERS];
-    size_t wol_count = tr_wol_cache_load(wol_cache, TR_WOL_MAX_CACHED_PEERS);
+    tr_wol_cached_peer_t *wol_cache = NULL;
+    size_t wol_count = tr_wol_cache_load_alloc(&wol_cache);
 
     for (size_t i = 0; i < ts.peer_count && row_count < TR_DISCOVERY_MAX_PEERS; ++i) {
         const tr_ts_peer_t *tp = &ts.peers[i];
@@ -359,6 +362,8 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         }
     }
 
+    tr_wol_cache_free(wol_cache, wol_count);
+    free(wol_cache);
     tr_ts_status_free(&ts);
     if (row_count > 1) {
         qsort(rows, row_count, sizeof(rows[0]), compare_peer_rows);

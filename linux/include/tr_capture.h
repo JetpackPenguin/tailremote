@@ -38,7 +38,10 @@ typedef struct {
 #define TR_DRM_FORMAT_P010 TR_FOURCC('P', '0', '1', '0')
 #define TR_DRM_FORMAT_NV12     TR_FOURCC('N', 'V', '1', '2')
 
+typedef struct tr_capture tr_capture_t;
+
 typedef struct {
+    tr_capture_t *source_cap;
     uint32_t width;
     uint32_t height;
     uint32_t stride;
@@ -66,7 +69,6 @@ typedef struct {
 
 typedef void (*tr_frame_cb)(const tr_frame_t *frame, void *userdata);
 
-typedef struct tr_capture tr_capture_t;
 struct tr_portal_session;
 
 /* Return true when the active compositor supports headless virtual displays. */

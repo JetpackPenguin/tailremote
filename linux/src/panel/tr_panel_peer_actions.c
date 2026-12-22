@@ -172,6 +172,7 @@ static void *wake_worker_main(void *arg) {
         (void)wr;
     }
 
+    tr_wol_online_free(job->online_peers, job->online_peer_count);
     free(job);
     return NULL;
 }
@@ -281,6 +282,8 @@ void tr_panel_action_peer_click(tr_wl_panel_t *p, int idx) {
             snprintf(dst->id, sizeof(dst->id), "%s", op->id);
             snprintf(dst->name, sizeof(dst->name), "%s", op->hostname);
             snprintf(dst->dns, sizeof(dst->dns), "%s", op->dns);
+            dst->lans = calloc(op->wol_lan_count, sizeof(*dst->lans));
+            if (!dst->lans) { job->online_peer_count--; continue; }
             dst->lan_count = op->wol_lan_count;
             memcpy(dst->lans, op->wol_lans, op->wol_lan_count * sizeof(op->wol_lans[0]));
             dst->available = true;
@@ -292,6 +295,7 @@ void tr_panel_action_peer_click(tr_wl_panel_t *p, int idx) {
             peer->waking_until_ms = now + 20000;
             p->dirty = true;
         } else {
+            tr_wol_online_free(job->online_peers, job->online_peer_count);
             free(job);
             tr_panel_show_toast(p, "Failed to start Wake-on-LAN worker", 2000);
         }

@@ -492,6 +492,7 @@ int tr_capture_ensure_headless(int width, int height, int fps, float scale,
             float ds = list[i].scale - scale;
             if (strcmp(list[i].id, mon_name) == 0 &&
                 list[i].width == width && list[i].height == height &&
+                abs(list[i].refresh_hz - fps) <= 1 &&
                 ds > -0.05f && ds < 0.05f) {
                 if (out_name && out_cap > 0) {
                     snprintf(out_name, out_cap, "%s", mon_name);

@@ -214,6 +214,8 @@ int main(void) {
     snprintf(cached.name, sizeof(cached.name), "Studio");
     snprintf(cached.host_name, sizeof(cached.host_name), "Studio");
     snprintf(cached.device_type, sizeof(cached.device_type), "desktop");
+    tr_lan_iface_t cached_lan = {0};
+    cached.lans = &cached_lan;
     cached.lan_count = 1;
     snprintf(cached.lans[0].mac, sizeof(cached.lans[0].mac), "aa:bb:cc:dd:ee:ff");
     snprintf(cached.lans[0].broadcast, sizeof(cached.lans[0].broadcast), "192.168.1.255");

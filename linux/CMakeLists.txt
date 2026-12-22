@@ -324,6 +324,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_update_check PRIVATE pthread m)
   add_test(NAME test_update_check COMMAND test_update_check $<TARGET_FILE:tailremote>)
 
+  add_executable(test_wol_probe tests/contracts/test_wol_probe.c ${TR_WOL_SOURCES} src/tr_settings.c src/tr_json.c)
+  target_include_directories(test_wol_probe PRIVATE include src)
+  target_compile_definitions(test_wol_probe PRIVATE _GNU_SOURCE)
+  target_compile_options(test_wol_probe PRIVATE -Wall -Wextra -Werror $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
+  target_link_libraries(test_wol_probe PRIVATE pthread)
+  add_test(NAME test_wol_probe COMMAND test_wol_probe)
+
   add_executable(test_wol
     tests/test_wol.c
     ${TR_WOL_SOURCES}

@@ -2,6 +2,7 @@
 #include "capture/drm/tr_capture_hdr_display.h"
 #include "capture/tr_portal_session.h"
 #include "tr_settings.h"
+#include "panel/tr_panel_state.h"
 #include "wol/tr_wol.h"
 
 #include <fcntl.h>
@@ -51,6 +52,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         cap_modes = pcaps.display_modes;
     }
 
+    bool launch_at_login = tr_panel_autostart_is_enabled();
     tr_jb_t jb;
     tr_jb_init(&jb, 2048);
     tr_jb_obj_begin(&jb);
@@ -84,7 +86,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     }
     tr_jb_kv_uint(&jb, "connections", active_count);
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
-    tr_jb_kv_bool(&jb, "launchAtLogin", false);
+    tr_jb_kv_bool(&jb, "launchAtLogin", launch_at_login);
     tr_jb_kv_bool(&jb, "remoteUnlock", false);
     tr_jb_kv_bool(&jb, "displayModes", cap_modes);
     tr_jb_kv_bool(&jb, "virtualDisplays", cap_vdisp);
@@ -178,15 +180,16 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_arr_end(&jb);
 
     if (!is_direct_req && lan_n > 0) {
-        tr_wol_cached_peer_t cached[TR_WOL_MAX_CACHED_PEERS];
-        size_t cached_n = tr_wol_cache_load(cached, TR_WOL_MAX_CACHED_PEERS);
+        tr_wol_cached_peer_t *cached = NULL;
+        size_t cached_n = tr_wol_cache_load_alloc(&cached);
         typedef struct {
             const tr_wol_cached_peer_t *entry;
             const tr_lan_iface_t *iface;
             const tr_lan_iface_t *local_lan;
             const char *last_seen;
         } wakeable_row_t;
-        wakeable_row_t rows[TR_WOL_MAX_CACHED_PEERS];
+        wakeable_row_t *rows = calloc(cached_n, sizeof(*rows));
+        if (!rows) { tr_wol_cache_free(cached, cached_n); free(cached); cached = NULL; cached_n = 0; }
         size_t row_n = 0;
 
         for (size_t i = 0; i < cached_n; ++i) {
@@ -254,6 +257,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
             }
             tr_jb_arr_end(&jb);
         }
+        free(rows);
+        tr_wol_cache_free(cached, cached_n);
+        free(cached);
     }
 
     tr_jb_obj_end(&jb);
@@ -507,13 +513,13 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
     memset(&wr, 0, sizeof(wr));
 
     if (peer_query[0]) {
-        tr_wol_cached_peer_t cached_list[TR_WOL_MAX_CACHED_PEERS];
-        size_t cached_n = tr_wol_cache_load(cached_list, TR_WOL_MAX_CACHED_PEERS);
+        tr_wol_cached_peer_t *cached_list = NULL;
+        size_t cached_n = tr_wol_cache_load_alloc(&cached_list);
         tr_wol_cached_peer_t found;
         bool has_cached = tr_wol_cache_find_query(cached_list, cached_n, peer_query, &found);
-        tr_lan_iface_t target_ifaces[TR_WOL_MAX_PEER_LANS];
+        tr_lan_iface_t *target_ifaces = has_cached ? found.lans : NULL;
         size_t target_n = has_cached
-                              ? tr_wol_resolve_interfaces(peer_query, &found, target_ifaces, TR_WOL_MAX_PEER_LANS)
+                              ? tr_wol_resolve_interfaces(peer_query, &found, target_ifaces, found.lan_count)
                               : 0;
 
         if (target_n > 0) {
@@ -527,7 +533,7 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                 }
             }
             int64_t wake_deadline_ms = (int64_t)tr_host_now_ms() + TR_WOL_WAKE_DEADLINE_MS;
-            tr_wol_online_peer_t online_peers[TR_WOL_MAX_CACHED_PEERS];
+            tr_wol_online_peer_t *online_peers = NULL;
             size_t online_n = 0;
             if (needs_relay) {
                 tr_ts_status_t fresh_ts = {0};
@@ -540,11 +546,12 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                     (void)tr_ts_status_copy(&fresh_ts, &host->ts);
                     pthread_mutex_unlock(&host->mu);
                 }
-                const char *ids[TR_DISCOVERY_MAX_PEERS];
-                const char *names[TR_DISCOVERY_MAX_PEERS];
-                const char *dns_list[TR_DISCOVERY_MAX_PEERS];
+                const char **ids = calloc(fresh_ts.peer_count * 3, sizeof(*ids));
+                const char **names = ids ? ids + fresh_ts.peer_count : NULL;
+                const char **dns_list = names ? names + fresh_ts.peer_count : NULL;
+                online_peers = calloc(fresh_ts.peer_count, sizeof(*online_peers));
                 size_t cand_n = 0;
-                for (size_t i = 0; i < fresh_ts.peer_count && cand_n < TR_DISCOVERY_MAX_PEERS; ++i) {
+                for (size_t i = 0; ids && online_peers && i < fresh_ts.peer_count; ++i) {
                     const tr_ts_peer_t *tp = &fresh_ts.peers[i];
                     if (tp->mullvad_exit_node || !tp->online || !tp->dns[0]) continue;
                     if (tp->os[0] && (strcasecmp(tp->os, "ios") == 0 || strcasecmp(tp->os, "android") == 0)) {
@@ -562,13 +569,18 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                     }
                     online_n = tr_wol_probe_online_peers_deadline(ids, names, dns_list, cand_n,
                                                                   probe_deadline,
-                                                                  online_peers, TR_WOL_MAX_CACHED_PEERS);
+                                                                  online_peers, fresh_ts.peer_count);
                 }
+                free(ids);
                 tr_ts_status_free(&fresh_ts);
             }
             tr_wol_wake_interfaces_deadline(target_ifaces, target_n, bcast_in[0] ? bcast_in : NULL,
                                             online_peers, online_n, hostname, lans, lan_n,
                                             NULL, NULL, NULL, wake_deadline_ms, &wr);
+            tr_wol_online_free(online_peers, online_n);
+            free(online_peers);
+            tr_wol_cache_free(cached_list, cached_n);
+            free(cached_list);
             if (!wr.ok) {
                 tailhttp_send_error(conn, wr.http_status ? wr.http_status : 500,
                                     wr.error[0] ? wr.error : "Could not send Wake-on-LAN packet.",
@@ -576,6 +588,8 @@ void tr_host_handle_wake(tr_host_t *host, tailhttp_conn_t *conn,
                 return;
             }
         } else {
+            tr_wol_cache_free(cached_list, cached_n);
+            free(cached_list);
             char norm_mac[18];
             if (!tr_wol_normalize_mac(peer_query, norm_mac)) {
                 char emsg[320];

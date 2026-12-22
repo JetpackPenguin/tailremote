@@ -72,6 +72,8 @@ typedef struct tr_session {
     tr_input_t *input;
 
     pthread_mutex_t media_mu;
+    pthread_cond_t capture_idle;
+    unsigned captures_draining;
     atomic_bool force_idr;
     atomic_bool connected;
     atomic_bool pacer_active;

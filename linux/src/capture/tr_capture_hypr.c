@@ -31,6 +31,7 @@ static void emit_slot(tr_capture_t *cap, int slot_idx, bool is_dmabuf,
 
     tr_frame_t f;
     memset(&f, 0, sizeof(f));
+    f.source_cap = cap;
 
     if (is_dmabuf) {
         dmabuf_buf_t *db = &cap->dmabufs[slot_idx];
@@ -443,6 +444,13 @@ void tr_capture_set_hdr(tr_capture_t *cap, bool hdr) {
     if (cap->pw_cap) tr_capture_pw_set_hdr(cap->pw_cap, hdr);
 }
 
+static void on_portal_frame(const tr_frame_t *frame, void *userdata) {
+    tr_capture_t *cap = userdata;
+    tr_frame_t sourced = *frame;
+    sourced.source_cap = cap;
+    cap->on_frame(&sourced, cap->userdata);
+}
+
 int tr_capture_start(tr_capture_t *cap) {
     if (!cap || cap->started) {
         return -1;
@@ -463,7 +471,7 @@ int tr_capture_start(tr_capture_t *cap) {
         }
         tr_capture_pw_t *pw = tr_capture_pw_create_ex(
             ps, req_w, req_h, atomic_load(&cap->target_fps), atomic_load(&cap->dmabuf_disabled),
-            atomic_load(&cap->show_cursor), cap->on_frame, cap->userdata);
+            atomic_load(&cap->show_cursor), on_portal_frame, cap);
         if (!pw) {
             if (!want_virtual) {
                 tr_portal_session_close(ps);
