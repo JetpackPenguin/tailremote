@@ -5,11 +5,8 @@ const clamp = (n) => Math.max(0, Math.min(1, n));
 
 export function mouseGain(frameWidth, speedPxPerMs) {
   if (!Number.isFinite(frameWidth) || !Number.isFinite(speedPxPerMs)) return 1;
-  const zoomT = clamp((frameWidth - 400) / 800);
-  const base = 1 + 0.5 * zoomT;
-  const accel = 1.0 - 0.2 * zoomT;
-  const t = clamp((speedPxPerMs - 0.14) / 0.96);
-  return base + accel * t * t * (3 - 2 * t);
+  const t = clamp((speedPxPerMs - 0.35) / 1.15);
+  return 1 + 0.6 * t * t * (3 - 2 * t);
 }
 
 export function installTouchInput({
