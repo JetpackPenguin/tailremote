@@ -174,7 +174,12 @@ extension TailRTCSession {
         color: MediaColor,
         preferSpeed: Bool = true
     ) -> (session: VTCompressionSession?, oldEncoder: OwnedVTEncoder?, lowLatency: Bool) {
-        if let vtEncoder, vtWidth == width, vtHeight == height, vtColor == color,
+        let targetBps = stateLock.withLock { $0.targetBitrateBps }
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        vtBitrateFloorBps = min(vtBitrateFloorBps, targetBps)
+        let raiseCeiling = isHEVC && targetBps > max(vtBitrateFloorBps * 3 / 2, vtBitrateFloorBps + 2_000_000)
+            && nowNs - vtCreatedNs >= 1_000_000_000
+        if let vtEncoder, !raiseCeiling, vtWidth == width, vtHeight == height, vtColor == color,
            (!isHEVC || vtPrefersSpeed == preferSpeed) {
             return (vtEncoder.session, nil, vtEncoder.isLowLatencyRateControl)
         }
@@ -299,6 +304,8 @@ extension TailRTCSession {
         vtWidth = width
         vtHeight = height
         vtColor = color
+        vtBitrateFloorBps = initBps
+        vtCreatedNs = nowNs
         vtPrefersSpeed = preferSpeed
         lastEncodeTimestampNs = 0
         lastVTPtsNs = 0
