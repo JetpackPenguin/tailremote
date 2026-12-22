@@ -1,4 +1,5 @@
 #include "WgcTrayBridge.h"
+#include "focus/TextFocusProbe.h"
 #include "GraphicsCapture.h"
 #include "TimerResolution.h"
 
@@ -16,6 +17,7 @@
 namespace tv {
 namespace {
 constexpr DWORD attached = 2; // Client opened both named objects.
+constexpr DWORD focusProtocol = 0x31464357;
 constexpr DWORD protocol = 0x33434757; // WGC3
 enum class Status : DWORD { Starting, Ready, Unsupported, Recreate, Failed };
 struct StartRequest {
@@ -301,6 +303,12 @@ void servePipe(HANDLE pipe, Security& security, const std::atomic_bool& quitting
         auto status = receive(pipe, request);
         if (status == IO::Closed) return;
         if (status == IO::Empty) { Sleep(2); continue; }
+        if (request.version == focusProtocol) {
+            RECT bounds{};
+            memcpy(&bounds, request.display, sizeof(bounds));
+            send(pipe, readTextFocus(bounds));
+            return;
+        }
         if (request.version != protocol || !request.width || !request.height ||
             request.width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
             request.height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
@@ -314,6 +322,25 @@ void servePipe(HANDLE pipe, Security& security, const std::atomic_bool& quitting
     }
 }
 } // namespace
+
+bool readTrayTextFocus(RECT bounds, std::array<uint8_t, 6>& frame) {
+    auto pipe = openVerifiedTrayPipe();
+    if (!pipe) return false;
+    DWORD mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
+    if (!SetNamedPipeHandleState(pipe.get(), &mode, nullptr, nullptr)) return false;
+    StartRequest request{};
+    request.version = focusProtocol;
+    memcpy(request.display, &bounds, sizeof(bounds));
+    if (!send(pipe.get(), request)) return false;
+    auto deadline = GetTickCount64() + 500;
+    while (GetTickCount64() < deadline) {
+        const auto result = receive(pipe.get(), frame);
+        if (result == IO::Received) return frame[0] == 0x17;
+        if (result == IO::Closed) return false;
+        Sleep(2);
+    }
+    return false;
+}
 
 void runWgcTrayBridgeServer(const std::atomic_bool& quitting) {
     ScopedRoInit roInit;

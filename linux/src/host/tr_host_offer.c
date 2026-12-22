@@ -340,6 +340,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     s->created_ms = tr_host_now_ms();
     pthread_mutex_init(&s->media_mu, NULL);
     pthread_cond_init(&s->capture_idle, NULL);
+    tr_host_focus_start(s);
     atomic_init(&s->startup_failed, false);
     atomic_init(&s->force_idr, true);
     atomic_init(&s->connected, false);

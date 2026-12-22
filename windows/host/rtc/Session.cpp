@@ -64,6 +64,10 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
     cfg.on_request_keyframe = &Session::onRequestKeyframeCb;
     cfg.on_target_bitrate = &Session::onTargetBitrateCb;
     cfg.on_datachannel_open = &Session::onDataChannelOpenCb;
+    textFocus_ = std::make_unique<TextFocusProbe>([this](const TextFocusFrame& frame) {
+        if (!closed_.load(std::memory_order_acquire) && connected_.load(std::memory_order_acquire))
+            sendBinary(frame.data(), frame.size());
+    });
     cfg.on_datachannel_message = &Session::onDataChannelMessageCb;
     cfg.min_bitrate_bps = 300000u;
     cfg.max_bitrate_bps = static_cast<uint32_t>(std::max(300000, maxBitrate_));
@@ -83,6 +87,7 @@ Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCu
 
 Session::~Session() {
     closeSession();
+    if (textFocus_) textFocus_->stop();
     const bool hadTransport = (transport_ != nullptr);
     if (hadTransport) http::globalTransferPacer().sessionEnded();
     loopback_.stop();
@@ -96,6 +101,7 @@ Session::~Session() {
         tailrtc_destroy(transport_);
         transport_ = nullptr;
     }
+    textFocus_.reset();
     input_.close();
     if (timerPeriodActive_) {
         timeEndPeriod(1);
@@ -159,6 +165,8 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
     self->peerEventCount_.fetch_add(1, std::memory_order_relaxed);
     if (data[0] >= 0x01 && data[0] <= 0x08) {
         self->input_.receiveBinary(data, len);
+        if (len == 11 && data[0] == 0x03 && data[2] == 0 && self->textFocus_)
+            self->textFocus_->request(self->input_.bounds());
         return;
     }
     std::string_view msg(reinterpret_cast<const char*>(data), len);
@@ -217,7 +225,7 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
             vf.is_keyframe = p.key ? 1 : 0;
             tailrtc_send_video_frame_ex(transport_, &vf);
         },
-        [this](RECT b) { input_.setBounds(b); },
+        [this](RECT b) { if (textFocus_) textFocus_->cancel(); input_.setBounds(b); },
         [this] { closeSession(); },
         [this](bool embedded) {
             const uint8_t frame[2] = {0x10u, embedded ? uint8_t{1} : uint8_t{0}};
@@ -458,6 +466,7 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
         std::lock_guard dlock(displayIdMutex_);
         displayId_ = display_.id;
     }
+    if (textFocus_) textFocus_->cancel();
     input_.setBounds(display_.bounds);
     return true;
 }

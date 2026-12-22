@@ -113,6 +113,8 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
         if DispatchQueue.getSpecific(key: queueKey) == true { return body() }
         return queue.sync(execute: body)
     }
+    var onTextFocus: (@Sendable (Data) -> Void)?
+    private let textFocus = TextFocusProbe()
     private var stopped = false
     private let sessionID = UUID().uuidString
     private var display: CGDirectDisplayID
@@ -148,12 +150,16 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
     }
 
     @objc private func updateBounds(_ notification: Notification) {
-        Self.queue.async { [self] in bounds = CGDisplayBounds(display) }
+        Self.queue.async { [self] in
+            textFocus.cancel()
+            bounds = CGDisplayBounds(display)
+        }
     }
 
     func setDisplay(_ newDisplay: CGDirectDisplayID) {
         Self.queue.async { [self] in
             guard !stopped, newDisplay != display else { return }
+            textFocus.cancel()
             releaseHeldOnQueue()
             display = newDisplay
             bounds = CGDisplayBounds(newDisplay)
@@ -162,6 +168,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
 
     func stop() {
         Self.queue.async { [self] in
+            textFocus.cancel()
             stopped = true
             releaseHeldOnQueue()
         }
@@ -207,6 +214,11 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             if IsSecureEventInputEnabled(),
                PrivilegedInputClient.shared.forward(sessionID: sessionID, display: display, data: Data(bytes)) {
                 forwardedToDaemon = true
+                if let frame = BinaryInputFrame.decode(bytes),
+                   case .mouseButton(let down, _, let button, _, _, _) = frame, !down, button == 0,
+                   let completion = onTextFocus {
+                    textFocus.request(bounds: bounds, completion: completion)
+                }
                 return
             }
             guard let frame = BinaryInputFrame.decode(bytes) else { return }
@@ -303,6 +315,9 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             event.setIntegerValueField(.mouseEventClickState, value: lastClickCount)
             event.flags = flags(fromBits: Int(mods))
             postEvent(event)
+            if !down, buttonNumber == 0, let completion = onTextFocus {
+                textFocus.request(bounds: bounds, completion: completion)
+            }
 
         case .wheel(let mods, let isPixel, let hasCoords, let xRaw, let yRaw, let dx, let dy):
             let location: CGPoint?

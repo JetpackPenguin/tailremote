@@ -142,6 +142,7 @@ set(TR_LINUX_SOURCES
   src/host/tr_host_status.c
   src/host/tr_host_display.c
   src/host/tr_host_peers.c
+  src/host/focus/tr_host_focus.c
   src/host/tr_host_media.c
   src/host/media/tr_host_startup.c
   src/host/tr_host_offer.c
@@ -603,6 +604,7 @@ if(BUILD_TESTING)
 
   add_executable(test_host_media_wire
     tests/test_host_media_wire.c
+    src/host/focus/tr_host_focus.c
     src/host/tr_host_media.c
     src/capture/tr_cursor_hash.c
   )

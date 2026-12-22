@@ -1,6 +1,7 @@
 #pragma once
 #include "media/CapturePolicy.h"
 #include "Input.h"
+#include "focus/TextFocusProbe.h"
 #include "Loopback.h"
 #include "RtcMedia.h"
 #include <tailrtc.h>
@@ -88,6 +89,7 @@ private:
     Rtc& rtc_;
     Display display_;
     Input input_;
+    std::unique_ptr<TextFocusProbe> textFocus_;
     tailrtc_t* transport_ = nullptr;
     tailrtc_video_codec_t negotiatedCodec_ = TAILRTC_CODEC_H264;
     CaptureFitPolicy fitPolicy_{};

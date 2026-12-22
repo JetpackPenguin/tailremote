@@ -41,6 +41,7 @@ typedef struct {
 } auth_fail_entry_t;
 
 typedef struct tr_session {
+    struct tr_focus_worker *focus;
     bool in_use;
     char id[40];
     char owner[64];
@@ -234,3 +235,8 @@ void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tail
 void tr_host_handle_upload(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req);
 
 void tr_host_media_cursor_shape(tr_session_t *s, uint8_t shape);
+
+void tr_host_focus_start(tr_session_t *s);
+void tr_host_focus_request(tr_session_t *s);
+void tr_host_focus_stop(tr_session_t *s);
+void tr_host_focus_destroy(tr_session_t *s);

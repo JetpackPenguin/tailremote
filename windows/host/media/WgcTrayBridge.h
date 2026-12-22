@@ -2,12 +2,14 @@
 
 #include <d3d11.h>
 #include <atomic>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 
 namespace tv {
+bool readTrayTextFocus(RECT bounds, std::array<uint8_t, 6>& frame);
 void runWgcTrayBridgeServer(const std::atomic_bool& quitting);
 enum class BridgeResult { Frame, Timeout, Recreate, Disconnected };
 enum class BridgeConnectStatus { Connected, Transient, Unsupported };

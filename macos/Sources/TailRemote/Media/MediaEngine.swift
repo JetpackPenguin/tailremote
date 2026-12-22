@@ -595,6 +595,12 @@ private final class ActiveSession {
         transport.onDisconnected = { [weak self] in
             self?.didFinish?()
         }
+        controls.onTextFocus = { [weak self] frame in
+            Task { @MainActor [weak self] in
+                guard let self, !self.closed, self.connected else { return }
+                self.sendBinary(frame)
+            }
+        }
         transport.inputSession = controls
         transport.onDataChannelMessage = { [weak self] data in
             guard let self, !self.closed else { return }

@@ -536,6 +536,7 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
 
   // Truncated / unknown frames safely return null.
   assert.equal(decodeHostMessage(new Uint8Array([])), null);
+  assert.equal(decodeHostMessage(new Uint8Array([0x17, 7, 1, 2, 3, 4])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x10])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x11, 10, 65])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x12, 0, 5, 0, 0, 0, 65])), null);
