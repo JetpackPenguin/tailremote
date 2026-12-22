@@ -300,23 +300,31 @@ final class HostController {
         }
     }
 
-    func wakeablePeersPayload(localLANs: [LANInterface]) -> [[String: Any]] {
+    func wakeablePeersPayload(localLANs: [LANInterface], wolCacheURL: URL = SettingsStore.defaultURL) -> [[String: Any]] {
         guard !localLANs.isEmpty else { return [] }
-        let cached = WakeOnLAN.loadCachedPeers()
+        let cached = WakeOnLAN.loadCachedPeers(from: wolCacheURL)
         guard !cached.isEmpty else { return [] }
         let peersByID = Dictionary(uniqueKeysWithValues: (access?.peers ?? []).map { ($0.ID, $0) })
         return cached.values
             .compactMap { entry -> [String: Any]? in
                 let node = peersByID[entry.id]
                 guard node?.Online != true else { return nil }
-                guard let matched = entry.lan.first(where: {
-                    WakeOnLAN.matchesSubnet(interfaces: localLANs, subnet: $0.subnet, ip: $0.ip)
-                }) else { return nil }
+                var matchedTarget: LANInterface?
+                var matchedLocal: LANInterface?
+                for iface in entry.lan {
+                    if let local = WakeOnLAN.findMatchingLAN(interfaces: localLANs, subnet: iface.subnet, ip: iface.ip) {
+                        matchedTarget = iface
+                        matchedLocal = local
+                        break
+                    }
+                }
+                guard let matched = matchedTarget, let local = matchedLocal else { return nil }
+                let broadcast = local.broadcast.isEmpty ? matched.broadcast : local.broadcast
                 var item: [String: Any] = [
                     "id": entry.id,
                     "name": entry.name,
                     "mac": matched.mac,
-                    "broadcast": matched.broadcast,
+                    "broadcast": broadcast,
                     "subnet": matched.subnet
                 ]
                 if let dt = entry.deviceType, !dt.isEmpty { item["deviceType"] = dt }

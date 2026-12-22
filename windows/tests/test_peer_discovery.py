@@ -68,7 +68,7 @@ def main():
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
                 valid = (self.path == '/api/wake' and payload.get('mac') == '02:11:22:33:44:55'
-                         and payload.get('broadcast') == '192.0.2.255')
+                         and 'broadcast' not in payload)
                 body = b'{"ok":true,"via":"Relay"}'
                 self.send_response(200 if valid else 400)
                 self.send_header('Content-Length', str(len(body)))
