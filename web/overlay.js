@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
-import { getLanguage, localizeError, t } from './i18n.js';
+import { getLanguage, localizeError, onLanguageChange, t } from './i18n.js';
 import { formatNetworkPath } from './panels.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -667,29 +667,89 @@ export function initOverlay({
     }, 4000);
   };
 
+  const authForm = $('authForm');
+  const authCells = [...authForm.querySelectorAll('.authCode input')];
+  let authPending = false;
+  let authComposing = false;
+  let legacyToken = '';
+  const authReady = () => {
+    $('authSubmit').disabled = authPending || (!legacyToken && !authCells.every(cell => cell.value));
+  };
+  const editAuth = () => {
+    legacyToken = '';
+    authForm.classList.remove('invalid');
+    $('authError').hidden = true;
+    for (const cell of authCells) cell.removeAttribute('aria-invalid');
+  };
+  const fillAuth = (text, index) => {
+    editAuth();
+    const raw = text.trim();
+    if (/^[a-f0-9]{7,}$/i.test(raw)) legacyToken = raw;
+    const code = raw.replace(/[\s-]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length >= 6) index = 0;
+    const chars = code.slice(0, 6 - index);
+    for (let i = 0; i < chars.length; i++) authCells[index + i].value = chars[i];
+    if (!chars.length) authCells[index].value = '';
+    authCells[Math.min(index + chars.length, 5)].focus();
+    authReady();
+    if (!$('authSubmit').disabled) authForm.requestSubmit();
+  };
+  authCells.forEach((cell, index) => {
+    cell.onfocus = () => cell.select();
+    cell.addEventListener('compositionstart', () => { authComposing = true; });
+    cell.addEventListener('compositionend', () => { authComposing = false; fillAuth(cell.value, index); });
+    cell.oninput = event => {
+      if (!authComposing && !event.isComposing) fillAuth(event.data || cell.value, index);
+    };
+    cell.onpaste = event => {
+      event.preventDefault();
+      fillAuth(event.clipboardData.getData('text'), index);
+    };
+    cell.onkeydown = event => {
+      if (authComposing || event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Backspace') {
+        event.preventDefault();
+        editAuth();
+        const target = cell.value ? index : Math.max(index - 1, 0);
+        authCells[target].value = '';
+        authCells[target].focus();
+        authReady();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        authCells[Math.max(0, Math.min(5, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus();
+      }
+    };
+  });
   const showAuth = (message = '') => {
-    showConnection(t('conn.authPrompt'), true);
-    $('reconnect').hidden = true;
-    $('authForm').hidden = false;
+    showConnection(t('conn.authPlaceholder'));
+    authForm.reset();
+    legacyToken = '';
+    authForm.hidden = false;
     $('authError').textContent = message;
     $('authError').hidden = !message;
-    $('authSubmit').disabled = false;
-    setTimeout(() => $('authToken').focus(), 0);
+    authForm.classList.toggle('invalid', Boolean(message));
+    for (const cell of authCells) cell.setAttribute('aria-invalid', String(Boolean(message)));
+    authReady();
+    setTimeout(() => authCells[0].focus(), 0);
   };
-
-  $('authForm').onsubmit = async (event) => {
+  onLanguageChange(() => { if (!authForm.hidden) $('connectionTitle').textContent = t('conn.authPlaceholder'); });
+  authForm.onsubmit = async (event) => {
     event.preventDefault();
-    const token = $('authToken').value.trim();
-    if (!token) return;
-    $('authSubmit').disabled = true;
-    $('authError').hidden = true;
+    if (authPending || (!legacyToken && !authCells.every(cell => cell.value))) return;
+    const token = legacyToken || authCells.map(cell => cell.value).join('');
+    authPending = true;
+    authReady();
     try {
       await api('/api/auth', 'POST', { token });
-      $('authToken').value = '';
+      authForm.reset();
+      legacyToken = '';
       showConnection(t('conn.connecting'));
       await load();
     } catch (error) {
       showAuth(localizeError(error.message || t('conn.badToken')));
+    } finally {
+      authPending = false;
+      authReady();
     }
   };
 
