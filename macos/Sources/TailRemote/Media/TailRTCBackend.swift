@@ -151,6 +151,9 @@ final class TailRTCSession {
     var appliedExpectedFps: Int = 30
     var appliedSettleActive: Bool = false
     var isPostStopSettle: Bool = false
+    var vtPrefersSpeed = true
+    var hevcMotionFrames = 0
+    var hevcLastMotionNs: Int64 = 0
     var isHEVC: Bool = false
     var profileLevel: CFString = kVTProfileLevel_H264_High_5_0
     var contiguousScratch: [UInt8] = []
