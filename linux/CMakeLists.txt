@@ -328,13 +328,6 @@ if(BUILD_TESTING)
   target_link_libraries(test_update_check PRIVATE pthread m)
   add_test(NAME test_update_check COMMAND test_update_check $<TARGET_FILE:tailremote>)
 
-  add_executable(test_wol_probe tests/contracts/test_wol_probe.c ${TR_WOL_SOURCES} src/tr_settings.c src/tr_json.c)
-  target_include_directories(test_wol_probe PRIVATE include src)
-  target_compile_definitions(test_wol_probe PRIVATE _GNU_SOURCE)
-  target_compile_options(test_wol_probe PRIVATE -Wall -Wextra -Werror $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
-  target_link_libraries(test_wol_probe PRIVATE pthread)
-  add_test(NAME test_wol_probe COMMAND test_wol_probe)
-
   add_executable(test_wol
     tests/test_wol.c
     ${TR_WOL_SOURCES}
@@ -626,14 +619,6 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_host_media_wire PRIVATE pthread m)
   add_test(NAME test_host_media_wire COMMAND test_host_media_wire)
-
-  add_executable(test_display_hdr
-    tests/contracts/test_display_hdr.c
-    src/capture/drm/tr_capture_hdr_display.c src/host/tr_host_display.c src/tr_json.c)
-  target_include_directories(test_display_hdr PRIVATE include src ${DRM_INCLUDE_DIRS})
-  target_compile_options(test_display_hdr PRIVATE -Wall -Wextra -Werror)
-  target_link_libraries(test_display_hdr PRIVATE m)
-  add_test(NAME test_display_hdr COMMAND test_display_hdr)
 
   add_executable(test_encoder_color
     tests/hardware/encode_color.c

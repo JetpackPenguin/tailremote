@@ -283,9 +283,7 @@ jobs:
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
       - name: Run macOS HostHTTPServerTests
-        env:
-          TAILREMOTE_SKIP_WEBRTC: '1'
-        run: swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
+        run: swift test --package-path macos --filter HostHTTPServerTests
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py
