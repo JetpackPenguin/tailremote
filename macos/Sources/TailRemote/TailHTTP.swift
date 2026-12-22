@@ -154,6 +154,39 @@ struct HTTPFileBody: Sendable {
     }
 }
 
+private final class HTTPStream: NWProtocolFramerImplementation {
+    static let label = "TailRemote.HTTPStream"
+    static let definition = NWProtocolFramer.Definition(implementation: HTTPStream.self)
+
+    private let message: NWProtocolFramer.Message
+
+    required init(framer: NWProtocolFramer.Instance) { message = NWProtocolFramer.Message(instance: framer) }
+    func start(framer: NWProtocolFramer.Instance) -> NWProtocolFramer.StartResult {
+        framer.passThroughOutput()
+        return .ready
+    }
+    func handleInput(framer: NWProtocolFramer.Instance) -> Int {
+        while true {
+            var count = 0
+            var complete = false
+            _ = framer.parseInput(minimumIncompleteLength: 1, maximumLength: 65536) { buffer, end in
+                count = buffer?.count ?? 0
+                complete = end
+                return 0
+            }
+            guard count > 0 else {
+                if complete { _ = framer.deliverInputNoCopy(length: 0, message: message, isComplete: true) }
+                return 1
+            }
+            guard framer.deliverInputNoCopy(length: count, message: message, isComplete: false) else { return 0 }
+        }
+    }
+    func handleOutput(framer: NWProtocolFramer.Instance, message: NWProtocolFramer.Message, messageLength: Int, isComplete: Bool) {}
+    func wakeup(framer: NWProtocolFramer.Instance) {}
+    func stop(framer: NWProtocolFramer.Instance) -> Bool { true }
+    func cleanup(framer: NWProtocolFramer.Instance) {}
+}
+
 actor TailHTTPServer {
     typealias Handler = @Sendable (HTTPRequest) async -> HostResponse
     private let host: String
@@ -181,6 +214,7 @@ actor TailHTTPServer {
     func run(onListening: @escaping @Sendable () async throws -> Void = {}, handler: @escaping Handler) async throws {
         do {
             let parameters = NWParameters.tcp
+            parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolFramer.Options(definition: HTTPStream.definition), at: 0)
             parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
             parameters.allowLocalEndpointReuse = reuse
             let listener = try NWListener(using: parameters)
@@ -243,13 +277,24 @@ actor TailHTTPServer {
         let id = UUID()
         connections[id] = connection
         let queue = DispatchQueue(label: "TailRemote.TailHTTPConnection", qos: .userInitiated)
-        connection.start(queue: queue)
-        transfers[id] = Task {
+        let transfer = Task {
             await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer).serve(handler)
             self.finished(id)
         }
+        transfers[id] = transfer
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .failed, .cancelled: transfer.cancel()
+            default: break
+            }
+        }
+        connection.start(queue: queue)
     }
-    private func finished(_ id: UUID) { connections[id] = nil; transfers[id] = nil }
+    private func finished(_ id: UUID) {
+        connections[id]?.stateUpdateHandler = nil
+        connections[id] = nil
+        transfers[id] = nil
+    }
     func stop() async {
         stopping = true
         if let listener {
