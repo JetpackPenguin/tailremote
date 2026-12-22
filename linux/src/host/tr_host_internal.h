@@ -51,6 +51,8 @@ typedef struct tr_session {
     int fps;
     uint32_t max_bitrate_bps;
     bool show_cursor;
+    bool clipboard_ready;
+    uint64_t clipboard_revision;
     bool cursor_shape_sent;
     uint8_t cursor_shape;
     bool audio_enabled;
