@@ -140,6 +140,7 @@ int main(void) {
     CHECK(strcmp(st.hostname, "arch-box") == 0);
     CHECK(strcmp(st.dns, "arch-box.tailnet.ts.net") == 0);
     CHECK(strcmp(st.ipv4, "100.64.0.10") == 0);
+    CHECK(strcmp(st.ipv6, "fd7a:115c:a1e0::10") == 0);
     CHECK(strcmp(st.url, "https://arch-box.tailnet.ts.net:7443") == 0);
     CHECK(st.peer_count == 2);
     CHECK(strcmp(st.peers[0].hostname, "laptop") == 0);

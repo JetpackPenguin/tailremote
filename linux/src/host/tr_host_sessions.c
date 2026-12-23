@@ -245,9 +245,13 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tailhttp_send_error(conn, 404, "Session closed", NULL, false);
             return;
         }
-        const char *ips[1] = { s->host_ip };
+        const char *ips[8];
+        size_t ip_count = s->host_ip_count < 8 ? s->host_ip_count : 8;
+        for (size_t i = 0; i < ip_count; ++i) {
+            ips[i] = s->host_ips[i];
+        }
         char answer_sdp[16384];
-        int rc = tailrtc_renegotiate_offer(s->rtc, offer_sdp, ips, 1, answer_sdp, sizeof(answer_sdp));
+        int rc = tailrtc_renegotiate_offer(s->rtc, offer_sdp, ips, ip_count, answer_sdp, sizeof(answer_sdp));
         if (rc == 0 && !s->audio) {
             tr_host_start_audio(s);
             s->audio_enabled = true;

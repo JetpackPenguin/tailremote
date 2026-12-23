@@ -275,11 +275,39 @@ struct TailnetPeer {
         return (!active && path.rfind("relay:", 0) == 0) ? std::string{} : path;
     }
 };
+inline std::vector<std::string> orderCandidateIps(const std::vector<std::string>& ips) {
+    std::vector<std::string> v4;
+    std::vector<std::string> v6;
+    auto pushUnique = [](std::vector<std::string>& dst, const std::string& ip) {
+        for (const auto& existing : dst) {
+            if (existing == ip) return;
+        }
+        dst.push_back(ip);
+    };
+    for (const auto& ip : ips) {
+        if (ip.empty()) continue;
+        if (ip.find(':') == std::string::npos) {
+            pushUnique(v4, ip);
+        } else {
+            pushUnique(v6, ip);
+        }
+    }
+    v4.insert(v4.end(), v6.begin(), v6.end());
+    return v4;
+}
+
 struct Tailnet {
     std::string authority, ip, error;
     std::vector<std::string> selfIps;
     std::vector<std::string> certDomains;
     std::vector<TailnetPeer> peers;
+
+    std::vector<std::string> candidateIps() const {
+        auto ordered = orderCandidateIps(selfIps);
+        if (!ordered.empty()) return ordered;
+        if (!ip.empty()) return {ip};
+        return {};
+    }
 };
 struct TailnetResult {
     Tailnet net;
