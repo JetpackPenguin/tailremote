@@ -65,6 +65,8 @@ void tr_nvenc_destroy(void *ctx_ptr) {
         enc->nv_enc = NULL;
     }
 
+    tr_nvenc_scale_destroy(enc);
+
     if (enc->cu_buf) {
         enc->libs.cuMemFree(enc->cu_buf);
         enc->cu_buf = 0;
@@ -397,6 +399,7 @@ int tr_nvenc_encode(void *ctx_ptr, const tr_frame_t *frame, bool force_idr) {
 
     const uint8_t *upload_ptr = frame->shm_data;
     size_t upload_pitch = frame->stride ? (size_t)frame->stride : (size_t)frame->width * 4U;
+    bool gpu_scaled = false;
     if (enc->hdr) {
         if (!frame->hdr || !tr_hdr10_to_p010(frame, enc->width, enc->height,
             enc->scale_buf, enc->width * 2U,
@@ -405,40 +408,45 @@ int tr_nvenc_encode(void *ctx_ptr, const tr_frame_t *frame, bool force_idr) {
         upload_pitch = enc->width * 2U;
     } else if (frame->hdr) { goto done;
     } else if (frame->width != enc->width || frame->height != enc->height) {
-        size_t need = (size_t)enc->width * (size_t)enc->height * 4U;
-        if (enc->scale_buf_size < need) {
-            uint8_t *buf = (uint8_t *)realloc(enc->scale_buf, need);
-            if (!buf) {
-                goto done;
+        if (tr_nvenc_scale_gpu(enc, frame, upload_pitch) == 0) {
+            gpu_scaled = true;
+        } else {
+            size_t need = (size_t)enc->width * (size_t)enc->height * 4U;
+            if (enc->scale_buf_size < need) {
+                uint8_t *buf = (uint8_t *)realloc(enc->scale_buf, need);
+                if (!buf) {
+                    goto done;
+                }
+                enc->scale_buf = buf;
+                enc->scale_buf_size = need;
             }
-            enc->scale_buf = buf;
-            enc->scale_buf_size = need;
+            scale_rgb32_bilinear(frame->shm_data, (uint32_t)upload_pitch,
+                                 frame->width, frame->height,
+                                 enc->scale_buf, enc->width, enc->height);
+            upload_ptr = enc->scale_buf;
+            upload_pitch = (size_t)enc->width * 4U;
         }
-        scale_rgb32_bilinear(frame->shm_data, (uint32_t)upload_pitch,
-                             frame->width, frame->height,
-                             enc->scale_buf, enc->width, enc->height);
-        upload_ptr = enc->scale_buf;
-        upload_pitch = (size_t)enc->width * 4U;
     }
 
-    /* Upload host SHM pixels to CUDA device buffer (default stream orders before NVENC) */
-    CUDA_MEMCPY2D cp;
-    memset(&cp, 0, sizeof(cp));
-    cp.srcMemoryType = CU_MEMORYTYPE_HOST;
-    cp.srcHost       = upload_ptr;
-    cp.srcPitch      = upload_pitch;
-    cp.dstMemoryType = CU_MEMORYTYPE_DEVICE;
-    cp.dstDevice     = enc->cu_buf;
-    cp.dstPitch      = enc->cu_pitch;
-    cp.WidthInBytes  = (size_t)enc->width * (enc->hdr ? 2U : 4U);
-    cp.Height        = (size_t)enc->height * (enc->hdr ? 3U : 2U) / 2U;
+    if (!gpu_scaled) {
+        CUDA_MEMCPY2D cp;
+        memset(&cp, 0, sizeof(cp));
+        cp.srcMemoryType = CU_MEMORYTYPE_HOST;
+        cp.srcHost       = upload_ptr;
+        cp.srcPitch      = upload_pitch;
+        cp.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+        cp.dstDevice     = enc->cu_buf;
+        cp.dstPitch      = enc->cu_pitch;
+        cp.WidthInBytes  = (size_t)enc->width * (enc->hdr ? 2U : 4U);
+        cp.Height        = (size_t)enc->height * (enc->hdr ? 3U : 2U) / 2U;
 
-    CUresult cu_rc = enc->libs.cuMemcpy2DAsync
-        ? enc->libs.cuMemcpy2DAsync(&cp, NULL)
-        : enc->libs.cuMemcpy2D(&cp);
-    if (cu_rc != CUDA_SUCCESS) {
-        fprintf(stderr, "[nvenc] cuMemcpy2D failed: %d\n", (int)cu_rc);
-        goto done;
+        CUresult cu_rc = enc->libs.cuMemcpy2DAsync
+            ? enc->libs.cuMemcpy2DAsync(&cp, NULL)
+            : enc->libs.cuMemcpy2D(&cp);
+        if (cu_rc != CUDA_SUCCESS) {
+            fprintf(stderr, "[nvenc] cuMemcpy2D failed: %d\n", (int)cu_rc);
+            goto done;
+        }
     }
 
     /* Map CUDA device resource for NVENC */
