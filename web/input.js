@@ -9,7 +9,7 @@ export { canSwapCtrlCmd };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, onGameModeChange, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   let flushPendingTapRef = null;
@@ -59,7 +59,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   send = (event) => {
     if (event?.type === 'key' || event?.type === 'text') flushPendingTapRef?.();
-    if (pendingInput && event.type === 'pointer' && event.action === 'move') {
+    if (pendingInput && event.type === 'pointer' && event.action === 'move' && !event.relative) {
       if (
         queuedMove &&
         queuedMove.event.buttons === event.buttons &&
@@ -342,10 +342,68 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       buttons: state.buttons,
       clickCount: detail || lastClick.count || 1,
       modifiers: flags,
+      relative: inGameplay(),
     };
     if (direct) transmit(event);
     else send(event);
     renderCursor();
+  }
+
+  // Game mode: while the host hides its cursor (a game is steering a camera), lock the local mouse and
+  // send movement deltas. Menus show the cursor again, which hands back the normal absolute pointer.
+  let gameMode = false;
+  let hostCursorHidden = false;
+  let wasLocked = false;
+  let releasingLock = false;
+  let lastEscapeAt = -Infinity;
+  const pointerLocked = () => document.pointerLockElement === stage;
+  function inGameplay() {
+    return gameMode && hostCursorHidden;
+  }
+  function syncPointerLock() {
+    if (pointerLocked()) {
+      if (!inGameplay()) {
+        releasingLock = true;
+        document.exitPointerLock();
+      }
+      return;
+    }
+    if (!inGameplay() || !document.hasFocus() || document.activeElement !== stage) return;
+    // Browsers may insist on a fresh click or key press; the next one retries.
+    try {
+      stage.requestPointerLock()?.catch?.(() => {});
+    } catch {}
+  }
+  document.addEventListener('pointerlockchange', () => {
+    if (pointerLocked()) {
+      wasLocked = true;
+      syncPointerLock();
+      return;
+    }
+    if (!wasLocked) return;
+    wasLocked = false;
+    if (releasingLock) {
+      releasingLock = false;
+      syncPointerLock();
+      return;
+    }
+    // The browser swallows the Esc that frees the mouse, so pass it on to open the game's menu.
+    setTimeout(() => {
+      if (!inGameplay() || pointerLocked() || document.hidden || !document.hasFocus()) return;
+      if (performance.now() - lastEscapeAt < 400) return;
+      keyTap('Escape');
+    }, 60);
+  });
+  function setGameMode(on) {
+    if (gameMode === Boolean(on)) return;
+    gameMode = Boolean(on);
+    syncPointerLock();
+    onGameModeChange?.(gameMode);
+  }
+  function setHostCursorHidden(hidden) {
+    if (hostCursorHidden === Boolean(hidden)) return;
+    hostCursorHidden = Boolean(hidden);
+    syncPointerLock();
   }
 
   function reconcileButtons(event) {
@@ -361,6 +419,14 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   stage.addEventListener('mousedown', (event) => {
     reconcileButtons(event);
     if (event.button === 3 || event.button === 4) event.preventDefault();
+    if (inGameplay()) {
+      event.preventDefault();
+      stage.focus({ preventScroll: true });
+      // The click that captures the mouse is not passed on to the game.
+      if (!pointerLocked()) syncPointerLock();
+      else if (buttonBits[event.button]) pointer('down', event.button, modifiers(event), event.detail);
+      return;
+    }
     const p = pointAt(event.clientX, event.clientY);
     if (!p || !buttonBits[event.button]) return;
     event.preventDefault();
@@ -369,6 +435,16 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     pointer('down', event.button, modifiers(event), event.detail);
   });
   window.addEventListener('mousemove', (event) => {
+    if (inGameplay() || pointerLocked()) {
+      reconcileButtons(event);
+      if (inGameplay() && pointerLocked() && (event.movementX || event.movementY)) {
+        send({
+          type: 'pointer', action: 'move', relative: true,
+          dx: event.movementX, dy: event.movementY, modifiers: modifiers(event),
+        });
+      }
+      return;
+    }
     updateHudAvoidance(event.clientX, event.clientY);
     reconcileButtons(event);
     if (!state.buttons && !stage.contains(event.target)) return;
@@ -387,7 +463,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return;
     }
     event.preventDefault();
-    state.pos = pointAt(event.clientX, event.clientY, true) || state.pos;
+    if (!inGameplay()) state.pos = pointAt(event.clientX, event.clientY, true) || state.pos;
     pointer('up', event.button, modifiers(event), event.detail);
   });
   stage.addEventListener('auxclick', (event) => {
@@ -433,10 +509,17 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     (event) => {
       if (event.defaultPrevented) return;
       if (event.ctrlKey) event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+      if (inGameplay()) {
+        event.preventDefault();
+        if (pointerLocked()) {
+          send({ type: 'wheel', dx: event.deltaX * unit, dy: event.deltaY * unit, modifiers: modifiers(event) });
+        }
+        return;
+      }
       const p = pointAt(event.clientX, event.clientY);
       if (!p) return;
       event.preventDefault();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
       const isPinchWheel =
         event.ctrlKey &&
         !event.deltaMode &&
@@ -489,6 +572,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function hardwareKey(event) {
     const down = event.type === 'keydown';
+    if (down && event.code === 'Escape') lastEscapeAt = performance.now();
+    else if (down && !event.repeat && inGameplay() && !pointerLocked()) syncPointerLock();
     const raw = rawKeyCode(event);
     let code;
     if (down) {
@@ -712,6 +797,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   return {
     releaseAll,
+    setGameMode,
+    isGameMode: () => gameMode,
+    setHostCursorHidden,
     sendSas,
     openSoftKeyboard,
     closeSoftKeyboard,

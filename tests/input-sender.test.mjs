@@ -542,3 +542,81 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
   assert.equal(decodeHostMessage(new Uint8Array([0x16, 9, 0, 0, 0, 0])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0xff])), null);
 });
+
+function relativeHarness() {
+  const reliable = [];
+  const unreliable = [];
+  const makeChannel = (frames) => ({
+    readyState: 'open',
+    bufferedAmount: 0,
+    send(data) {
+      const bytes = data instanceof ArrayBuffer ? new Uint8Array(data.slice(0)) : new Uint8Array(data);
+      frames.push(bytes);
+    },
+  });
+  const channel = makeChannel(reliable);
+  const mouseChannel = makeChannel(unreliable);
+  const view = (frame) => new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  return { reliable, unreliable, channel, view, send: inputSender(channel, mouseChannel) };
+}
+
+test('relative moves use the reliable channel, keep fractions, and add up while it is busy', () => {
+  const { reliable, unreliable, channel, view, send } = relativeHarness();
+  const move = (dx, dy) => send({ type: 'pointer', action: 'move', relative: true, dx, dy, modifiers: 1 });
+
+  move(300, -2);
+  assert.equal(reliable.length, 1);
+  assert.equal(reliable[0].length, 10);
+  assert.equal(reliable[0][0], 0x09);
+  assert.equal(reliable[0][1], 1);
+  assert.equal(view(reliable[0]).getInt16(2, true), 300);
+  assert.equal(view(reliable[0]).getInt16(4, true), -2);
+
+  move(0.5, 0);
+  assert.equal(reliable.length, 1);
+  move(0.5, 0);
+  assert.equal(reliable.length, 2);
+  assert.equal(view(reliable[1]).getInt16(2, true), 1);
+
+  channel.bufferedAmount = 10;
+  move(5, 5);
+  move(7, -1);
+  assert.equal(reliable.length, 2);
+  channel.bufferedAmount = 0;
+  channel.onbufferedamountlow();
+  assert.equal(reliable.length, 3);
+  assert.equal(view(reliable[2]).getInt16(2, true), 12);
+  assert.equal(view(reliable[2]).getInt16(4, true), 4);
+  assert.equal(unreliable.length, 0);
+});
+
+test('relative buttons flush movement first and never replay an absolute position', async () => {
+  const { reliable, unreliable, channel, view, send } = relativeHarness();
+  send({ type: 'pointer', action: 'move', buttons: 0, x: 0.5, y: 0.5, modifiers: 0 });
+  assert.equal(unreliable.length, 1);
+
+  channel.bufferedAmount = 10;
+  send({ type: 'pointer', action: 'move', relative: true, dx: 4, dy: 0, modifiers: 0 });
+  send({ type: 'pointer', action: 'down', relative: true, button: 2, modifiers: 0 });
+  send({ type: 'pointer', action: 'up', relative: true, button: 2, modifiers: 0 });
+  send({ type: 'key', action: 'down', code: 'KeyW', modifiers: 0, repeat: false });
+  assert.deepEqual(reliable.map((f) => f[0]), [0x09, 0x0a, 0x0b, 0x05]);
+  assert.deepEqual(reliable.slice(1, 3).map((f) => [f.length, f[2]]), [[7, 2], [7, 2]]);
+  const seqs = [
+    view(unreliable[0]).getUint32(6, true),
+    view(reliable[0]).getUint32(6, true),
+    view(reliable[1]).getUint32(3, true),
+    view(reliable[2]).getUint32(3, true),
+  ];
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+  assert.equal(new Set(seqs).size, 4);
+
+  // The hover settle timer would have resent the old position by now.
+  channel.bufferedAmount = 0;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal(unreliable.length, 1);
+
+  // Leaving game mode at the same spot still sends the absolute position again.
+  send({ type: 'pointer', action: 'move', buttons: 0, x: 0.5, y: 0.5, modifiers: 0 });
+  assert.equal(unreliable.length, 2);
+});

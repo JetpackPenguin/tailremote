@@ -339,6 +339,58 @@ void testMouseButtonsAndXButtons() {
     CHECK(sink.events[1].mi.dwFlags == MOUSEEVENTF_XUP && sink.events[1].mi.mouseData == XBUTTON2);
 }
 
+void testRelativeMouse() {
+    RecordedSink sink;
+    Input input(RECT{0, 0, 1920, 1080}, &RecordedSink::callback, &sink);
+
+    // dx=300, dy=-2, seq=10: relative move with no absolute flag
+    const uint8_t move[] = {0x09, 0, 0x2C, 0x01, 0xFE, 0xFF, 10, 0, 0, 0};
+    input.receiveBinary(move, sizeof(move));
+    CHECK(sink.events.size() == 1);
+    CHECK(sink.events[0].type == INPUT_MOUSE);
+    CHECK(sink.events[0].mi.dwFlags == MOUSEEVENTF_MOVE);
+    CHECK(sink.events[0].mi.dx == 300 && sink.events[0].mi.dy == -2);
+
+    // Zero movement and wrong lengths emit nothing
+    sink.clear();
+    const uint8_t still[] = {0x09, 0, 0, 0, 0, 0, 11, 0, 0, 0};
+    input.receiveBinary(still, sizeof(still));
+    input.receiveBinary(move, sizeof(move) - 1);
+    const uint8_t shortButton[] = {0x0A, 0, 0, 12, 0, 0};
+    input.receiveBinary(shortButton, sizeof(shortButton));
+    const uint8_t badButton[] = {0x0A, 0, 5, 12, 0, 0, 0};
+    input.receiveBinary(badButton, sizeof(badButton));
+    CHECK(sink.events.empty());
+
+    // A late absolute hover move must not jerk the camera
+    const uint8_t staleMove[] = {0x01, 0, 0, 0x80, 0, 0x80, 9, 0, 0, 0};
+    input.receiveBinary(staleMove, sizeof(staleMove));
+    CHECK(sink.events.empty());
+
+    // Buttons press in place, dedupe like absolute buttons, and movement continues while held
+    const uint8_t down[] = {0x0A, 0, 0, 12, 0, 0, 0};
+    const uint8_t up[] = {0x0B, 0, 0, 13, 0, 0, 0};
+    input.receiveBinary(down, sizeof(down));
+    input.receiveBinary(down, sizeof(down));
+    input.receiveBinary(move, sizeof(move));
+    input.receiveBinary(up, sizeof(up));
+    input.receiveBinary(up, sizeof(up));
+    CHECK(sink.events.size() == 3);
+    CHECK(sink.events[0].mi.dwFlags == MOUSEEVENTF_LEFTDOWN);
+    CHECK(sink.events[1].mi.dwFlags == MOUSEEVENTF_MOVE);
+    CHECK(sink.events[2].mi.dwFlags == MOUSEEVENTF_LEFTUP);
+
+    // A held in-place button is released with the session, and absolute moves resume afterwards
+    input.receiveBinary(down, sizeof(down));
+    sink.clear();
+    input.release();
+    CHECK(sink.events.size() == 1 && sink.events[0].mi.dwFlags == MOUSEEVENTF_LEFTUP);
+    sink.clear();
+    const uint8_t freshMove[] = {0x01, 0, 0, 0x80, 0, 0x80, 14, 0, 0, 0};
+    input.receiveBinary(freshMove, sizeof(freshMove));
+    CHECK(sink.events.size() == 1 && (sink.events[0].mi.dwFlags & MOUSEEVENTF_ABSOLUTE) != 0);
+}
+
 struct ScopedKeyboardLayout {
     HKL hkl = nullptr;
     bool loadedByUs = false;
@@ -776,6 +828,7 @@ int main(int argc, char** argv) {
     testScanCodeMapping();
     testHeldKeysRepeatReleaseAndMalformed();
     testMouseButtonsAndXButtons();
+    testRelativeMouse();
     testLayoutTranslationMatrix();
     testFractionalWheelAndClose();
     testBinaryText();

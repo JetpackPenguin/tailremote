@@ -158,7 +158,23 @@ function startViewer() {
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
+    refreshGameButton();
   }
+
+  // Relative mouse input needs a desktop viewer with pointer lock and a Windows host.
+  function refreshGameButton() {
+    const button = $('gameButton');
+    const available = !touchViewer && host?.platform === 'windows' && typeof stage.requestPointerLock === 'function';
+    if (!available) input?.setGameMode?.(false);
+    button.hidden = !available;
+    button.setAttribute('aria-pressed', String(Boolean(input?.isGameMode?.())));
+    button.title = t('toolbar.gameTitle');
+  }
+  $('gameButton').onclick = () => {
+    stage.focus({ preventScroll: true });
+    input.setGameMode(!input.isGameMode());
+    if (input.isGameMode()) transfer.showToast(t('toolbar.gameOn'), 6000);
+  };
 
   function restoreStageFocus(expectedEl) {
     if (panel.open || !$('connection').hidden) return;
@@ -606,6 +622,7 @@ function startViewer() {
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
+    onGameModeChange: refreshGameButton,
   });
   panels = installPanels({
     panel,

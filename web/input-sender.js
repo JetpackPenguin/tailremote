@@ -6,6 +6,9 @@ const BIN_KEY_DOWN = 0x05;
 const BIN_KEY_UP = 0x06;
 const BIN_TEXT = 0x07;
 const BIN_MAGNIFY = 0x08;
+const BIN_REL_MOVE = 0x09;
+const BIN_REL_DOWN = 0x0a;
+const BIN_REL_UP = 0x0b;
 
 const BIN_CURSOR_EMBEDDED = 0x10;
 const BIN_CURSOR_SHAPE = 0x11;
@@ -117,6 +120,7 @@ export function decodeHostMessage(data) {
   return null;
 }
 const textEncoder = new TextEncoder();
+const clampI16 = (n) => Math.max(-32768, Math.min(32767, Math.trunc(n)));
 const toU16 = (n) => Math.round(Math.max(0, Math.min(1, n)) * 65535);
 
 let activeSender = null;
@@ -156,6 +160,9 @@ export function inputSender(channel, mouseChannel) {
   let settleDueAt = 0;
   let settleNeedsFlush = false;
   let settleSchedule = null;
+  let relX = 0;
+  let relY = 0;
+  let relMods = 0;
   const MOVE_BASE_INTERVAL_MS = 1.95;
   const MOVE_MAX_INTERVAL_MS = 8.0;
   const DRAG_STORM_INTERVAL_MS = 14.0;
@@ -309,6 +316,40 @@ export function inputSender(channel, mouseChannel) {
     lastSentOnReliable = true;
     unreliableSinceBarrier = false;
   }
+  // Game mode: movement deltas travel on the ordered channel and add up while it is busy, so none are lost.
+  function flushRelative(force = false) {
+    if (channel.readyState !== 'open') return;
+    if (!force && (channel.bufferedAmount || 0) > 0) return;
+    const dx = clampI16(relX);
+    const dy = clampI16(relY);
+    if (!dx && !dy) return;
+    relX -= dx;
+    relY -= dy;
+    const view = new DataView(new ArrayBuffer(10));
+    view.setUint8(0, BIN_REL_MOVE);
+    view.setUint8(1, relMods);
+    view.setInt16(2, dx, true);
+    view.setInt16(4, dy, true);
+    view.setUint32(6, nextPointerSeq(), true);
+    channel.send(view.buffer);
+  }
+  function sendRelativeButton(event) {
+    const view = new DataView(new ArrayBuffer(7));
+    view.setUint8(0, event.action === 'down' ? BIN_REL_DOWN : BIN_REL_UP);
+    view.setUint8(1, (event.modifiers || 0) & 0xff);
+    view.setUint8(2, (event.button || 0) & 0xff);
+    view.setUint32(3, nextPointerSeq(), true);
+    channel.send(view.buffer);
+  }
+  // Drop absolute moves still queued or settling: replaying one would jerk the camera.
+  function forgetAbsolutePosition() {
+    clearMovePending();
+    cancelSettle();
+    lastSentX = -1;
+    lastSentY = -1;
+    lastSentOnReliable = false;
+    unreliableSinceBarrier = false;
+  }
   function sendWheel(event) {
     const hasCoords = Number.isFinite(event.x) && Number.isFinite(event.y);
     const flags = (event.pixel === false ? 0 : 1) | (hasCoords ? 2 : 0);
@@ -407,6 +448,7 @@ export function inputSender(channel, mouseChannel) {
       lastRelSendStart = 0;
     }
     if (channel.readyState === 'open') {
+      flushRelative();
       flushWheel();
       flushMove();
       flushDeferredSettle();
@@ -482,6 +524,8 @@ export function inputSender(channel, mouseChannel) {
   }
   function cancelPending() {
     clearMovePending();
+    relX = 0;
+    relY = 0;
     pendingWheel = null;
     if (wheelPaceTimer) {
       clearTimeout(wheelPaceTimer);
@@ -491,6 +535,21 @@ export function inputSender(channel, mouseChannel) {
   }
   const sender = (event) => {
     if (channel.readyState === 'open') activeSender = sender;
+    if (event.type === 'pointer' && event.relative) {
+      if (channel.readyState !== 'open') return false;
+      forgetAbsolutePosition();
+      if (event.action === 'move') {
+        relX += event.dx || 0;
+        relY += event.dy || 0;
+        relMods = (event.modifiers || 0) & 0xff;
+        flushRelative();
+      } else {
+        flushRelative(true);
+        flushWheel(true);
+        sendRelativeButton(event);
+      }
+      return true;
+    }
     if (event.type === 'pointer' && event.action === 'move') {
       const target = moveChannel(event);
       if (target.readyState !== 'open') return false;
@@ -512,6 +571,7 @@ export function inputSender(channel, mouseChannel) {
       return true;
     }
     if (channel.readyState !== 'open') return false;
+    flushRelative(true);
     if (event.type === 'wheel') {
       flushMoveReliable();
       if (

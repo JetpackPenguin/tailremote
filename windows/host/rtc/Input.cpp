@@ -158,6 +158,15 @@ void Input::mouseButton(uint8_t button, bool down) {
         mouse(upFlags[button], 0, 0, buttonData[button]);
     }
 }
+// Ordered reliable pointer frames always apply; they only advance the sequence so that
+// late absolute moves from the unordered mouse channel are dropped.
+void Input::advancePointerSeq(uint32_t seq) {
+    if (seq == 0) return;
+    if (!hasPointerSeq_ || static_cast<int32_t>(seq - lastPointerSeq_) > 0) {
+        lastPointerSeq_ = seq;
+        hasPointerSeq_ = true;
+    }
+}
 void Input::sendKey(uint8_t encoded, bool up) {
     INPUT e{};
     e.type = INPUT_KEYBOARD;
@@ -262,13 +271,7 @@ void Input::receiveBinary(const uint8_t* data, size_t len) {
         if (button >= kMouseButtonCount) return;
         const uint16_t xRaw = readLE16(data + 3);
         const uint16_t yRaw = readLE16(data + 5);
-        const uint32_t seq = readLE32(data + 7);
-        if (seq != 0) {
-            if (!hasPointerSeq_ || static_cast<int32_t>(seq - lastPointerSeq_) > 0) {
-                lastPointerSeq_ = seq;
-                hasPointerSeq_ = true;
-            }
-        }
+        advancePointerSeq(readLE32(data + 7));
         mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
             normCoord(static_cast<double>(xRaw) / 65535.0, bounds_.left, bounds_.right, SM_XVIRTUALSCREEN, SM_CXVIRTUALSCREEN),
             normCoord(static_cast<double>(yRaw) / 65535.0, bounds_.top, bounds_.bottom, SM_YVIRTUALSCREEN, SM_CYVIRTUALSCREEN));
@@ -333,6 +336,23 @@ void Input::receiveBinary(const uint8_t* data, size_t len) {
             static_cast<double>(xRaw) / 65535.0,
             static_cast<double>(yRaw) / 65535.0,
             static_cast<double>(amount));
+        break;
+    }
+    case 0x09: { // relative mousemove (game mode): type(u8=9), mods(u8), dx(i16le), dy(i16le), seq(u32le)
+        if (len != 10) return;
+        const LONG dx = static_cast<int16_t>(readLE16(data + 2));
+        const LONG dy = static_cast<int16_t>(readLE16(data + 4));
+        advancePointerSeq(readLE32(data + 6));
+        if (dx || dy) mouse(MOUSEEVENTF_MOVE, dx, dy);
+        break;
+    }
+    case 0x0A:   // mousedown in place (game mode): type(u8=10), mods(u8), button(u8), seq(u32le)
+    case 0x0B: { // mouseup in place (game mode):   type(u8=11), mods(u8), button(u8), seq(u32le)
+        if (len != 7) return;
+        const uint8_t button = data[2];
+        if (button >= kMouseButtonCount) return;
+        advancePointerSeq(readLE32(data + 3));
+        mouseButton(button, tag == 0x0A);
         break;
     }
     default:

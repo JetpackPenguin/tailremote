@@ -19,6 +19,7 @@ private:
     void sendInputs(UINT count, INPUT* events);
     void mouse(DWORD flags, LONG x = 0, LONG y = 0, DWORD data = 0);
     void mouseButton(uint8_t button, bool down);
+    void advancePointerSeq(uint32_t seq);
     void sendKey(uint8_t encoded, bool up);
     bool isKeyHeld(uint8_t encoded) const;
     void releaseMagnifyCtrl();
