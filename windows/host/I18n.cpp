@@ -54,7 +54,7 @@ const char* matchLangTag(std::string_view lower, bool includeUnderscore) {
 
 constexpr char kEnBlob[] =
     "TailRemote\0"
-    "Open TailRemote\0"
+    "Show Window\0"
     "Update Available (v{version})…\0"
     "Quit\0"
     "Starting…\0"
@@ -155,7 +155,7 @@ constexpr char kEnBlob[] =
 
 constexpr char kZhHansBlob[] =
     "TailRemote\0"
-    "打开 TailRemote\0"
+    "显示窗口\0"
     "发现新版本 (v{version})…\0"
     "退出\0"
     "正在启动…\0"
@@ -243,7 +243,7 @@ constexpr char kZhHansBlob[] =
 
 constexpr char kZhHantBlob[] =
     "TailRemote\0"
-    "開啟 TailRemote\0"
+    "顯示視窗\0"
     "有新版本可用 (v{version})…\0"
     "結束\0"
     "正在啟動…\0"
@@ -331,7 +331,7 @@ constexpr char kZhHantBlob[] =
 
 constexpr char kJaBlob[] =
     "TailRemote\0"
-    "TailRemote を開く\0"
+    "ウィンドウを表示\0"
     "アップデートあり (v{version})…\0"
     "終了\0"
     "起動中…\0"
@@ -419,7 +419,7 @@ constexpr char kJaBlob[] =
 
 constexpr char kKoBlob[] =
     "TailRemote\0"
-    "TailRemote 열기\0"
+    "창 표시\0"
     "업데이트 가능 (v{version})…\0"
     "종료\0"
     "시작 중…\0"
@@ -507,7 +507,7 @@ constexpr char kKoBlob[] =
 
 constexpr char kDeBlob[] =
     "TailRemote\0"
-    "TailRemote öffnen\0"
+    "Fenster anzeigen\0"
     "Update verfügbar (v{version})…\0"
     "Beenden\0"
     "Startet…\0"
@@ -595,7 +595,7 @@ constexpr char kDeBlob[] =
 
 constexpr char kFrBlob[] =
     "TailRemote\0"
-    "Ouvrir TailRemote\0"
+    "Afficher la fenêtre\0"
     "Mise à jour disponible (v{version})…\0"
     "Quitter\0"
     "Démarrage…\0"
@@ -683,7 +683,7 @@ constexpr char kFrBlob[] =
 
 constexpr char kEsBlob[] =
     "TailRemote\0"
-    "Abrir TailRemote\0"
+    "Mostrar ventana\0"
     "Actualización disponible (v{version})…\0"
     "Salir\0"
     "Iniciando…\0"
@@ -771,7 +771,7 @@ constexpr char kEsBlob[] =
 
 constexpr char kPtBlob[] =
     "TailRemote\0"
-    "Abrir TailRemote\0"
+    "Mostrar janela\0"
     "Atualização disponível (v{version})…\0"
     "Sair\0"
     "Iniciando…\0"

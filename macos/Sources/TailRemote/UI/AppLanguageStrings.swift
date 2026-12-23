@@ -53,6 +53,7 @@ extension AppLanguage {
     menu.checkUpdates
     menu.updateAvailable
     menu.quit
+    menu.trayQuit
     status.connected
     status.ready
     status.setupNeeded
@@ -119,14 +120,15 @@ extension AppLanguage {
         TailRemote · Local
         TailRemote · {count} connected
         Looking for desktops…
-        No other TailRemote desktops online
+        No other desktops online
         {name} · Controlling this Mac
         {name} · Unavailable
-        Open TailRemote…
+        Show Window
         Connect to Tailscale
         Check for Updates…
         Update Available (v{version})…
         Quit TailRemote
+        Quit
         {count} connected
         Ready
         Setup needed
@@ -191,14 +193,15 @@ extension AppLanguage {
         TailRemote · 仅本地
         TailRemote · {count} 个连接
         正在查找设备…
-        暂无其他在线的 TailRemote 设备
+        暂无其他在线设备
         {name} · 正在控制此 Mac
         {name} · 不可用
-        打开 TailRemote…
+        显示窗口
         连接 Tailscale
         检查更新…
         发现新版本 (v{version})…
         退出 TailRemote
+        退出
         {count} 个连接
         就绪
         待授权
@@ -263,14 +266,15 @@ extension AppLanguage {
         TailRemote · 僅本機
         TailRemote · {count} 個已連線
         正在搜尋裝置…
-        目前無其他線上 TailRemote 裝置
+        暫無其他線上裝置
         {name} · 正在控制此 Mac
         {name} · 無法使用
-        開啟 TailRemote…
+        顯示視窗
         連線至 Tailscale
         檢查更新…
         有新版本可用 (v{version})…
         結束 TailRemote
+        結束
         {count} 個已連線
         就緒
         待授權
@@ -335,14 +339,15 @@ extension AppLanguage {
         TailRemote · ローカル
         TailRemote · {count} 件接続中
         デバイスを検索中…
-        他にオンラインの TailRemote デバイスはありません
+        他にオンラインのデスクトップはありません
         {name} · この Mac を操作中
         {name} · 利用不可
-        TailRemote を開く…
+        ウィンドウを表示
         Tailscale に接続
         アップデートを確認…
         アップデートあり (v{version})…
         TailRemote を終了
+        終了
         {count} 件接続中
         準備完了
         設定が必要
@@ -407,14 +412,15 @@ extension AppLanguage {
         TailRemote · 로컬
         TailRemote · {count}개 연결됨
         기기 검색 중…
-        온라인 상태인 다른 TailRemote 기기가 없습니다
+        온라인 상태인 다른 데스크톱 없음
         {name} · 이 Mac 제어 중
         {name} · 사용 불가
-        TailRemote 열기…
+        창 표시
         Tailscale 연결
         업데이트 확인…
         업데이트 가능 (v{version})…
         TailRemote 종료
+        종료
         {count}개 연결됨
         준비됨
         설정 필요
@@ -479,14 +485,15 @@ extension AppLanguage {
         TailRemote · Lokal
         TailRemote · {count} verbunden
         Suche nach Desktops…
-        Keine weiteren TailRemote-Geräte online
+        Keine weiteren Desktops online
         {name} · Steuert diesen Mac
         {name} · Nicht verfügbar
-        TailRemote öffnen…
+        Fenster anzeigen
         Mit Tailscale verbinden
         Nach Updates suchen…
         Update verfügbar (v{version})…
         TailRemote beenden
+        Beenden
         {count} verbunden
         Bereit
         Einrichtung nötig
@@ -551,14 +558,15 @@ extension AppLanguage {
         TailRemote · Local
         TailRemote · {count} connecté(s)
         Recherche d’appareils…
-        Aucun autre appareil TailRemote en ligne
+        Aucun autre bureau en ligne
         {name} · Contrôle ce Mac
         {name} · Indisponible
-        Ouvrir TailRemote…
+        Afficher la fenêtre
         Se connecter à Tailscale
         Rechercher des mises à jour…
         Mise à jour disponible (v{version})…
         Quitter TailRemote
+        Quitter
         {count} connecté(s)
         Prêt
         À configurer
@@ -623,14 +631,15 @@ extension AppLanguage {
         TailRemote · Local
         TailRemote · {count} conectado(s)
         Buscando equipos…
-        No hay otros equipos TailRemote en línea
+        No hay otros escritorios en línea
         {name} · Controlando este Mac
         {name} · No disponible
-        Abrir TailRemote…
+        Mostrar ventana
         Conectar a Tailscale
         Buscar actualizaciones…
         Actualización disponible (v{version})…
         Salir de TailRemote
+        Salir
         {count} conectado(s)
         Listo
         Sin configurar
@@ -695,14 +704,15 @@ extension AppLanguage {
         TailRemote · Local
         TailRemote · {count} conectado(s)
         Procurando computadores…
-        Nenhum outro computador TailRemote online
+        Nenhum outro desktop online
         {name} · Controlando este Mac
         {name} · Indisponível
-        Abrir TailRemote…
+        Mostrar janela
         Conectar ao Tailscale
         Verificar atualizações…
         Atualização disponível (v{version})…
         Encerrar TailRemote
+        Sair
         {count} conectado(s)
         Pronto
         Configurar
