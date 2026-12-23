@@ -151,8 +151,6 @@ final class TailRTCSession {
     var appliedExpectedFps: Int = 30
     var appliedSettleActive: Bool = false
     var isPostStopSettle: Bool = false
-    var vtBitrateFloorBps = 0
-    var vtCreatedNs: UInt64 = 0
     var vtPrefersSpeed = true
     var hevcMotionFrames = 0
     var hevcLastMotionNs: Int64 = 0

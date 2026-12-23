@@ -109,7 +109,8 @@ extension TailRTCSession {
         isSettle: Bool = false,
         isKeyFrame: Bool = false,
         pixels: Int = 0,
-        lowLatency: Bool
+        lowLatency: Bool,
+        dataRateLimitBps: Int? = nil
     ) {
         let effectiveBps: Int
         if isFixed {
@@ -139,7 +140,8 @@ extension TailRTCSession {
         if !lowLatency {
             let windowSec = 0.5
             let burstMultiplier = isSettle ? 2.0 : 1.50
-            let bytesLimit = max(30_000, Int(Double(clamped) / 8.0 * burstMultiplier * windowSec))
+            let limitBps = max(300_000, dataRateLimitBps ?? clamped)
+            let bytesLimit = max(30_000, Int(Double(limitBps) / 8.0 * burstMultiplier * windowSec))
             let dataRateLimits: [NSNumber] = [NSNumber(value: bytesLimit), NSNumber(value: windowSec)]
             _ = VTSessionSetProperty(
                 vtSession,
@@ -174,12 +176,7 @@ extension TailRTCSession {
         color: MediaColor,
         preferSpeed: Bool = true
     ) -> (session: VTCompressionSession?, oldEncoder: OwnedVTEncoder?, lowLatency: Bool) {
-        let targetBps = stateLock.withLock { $0.targetBitrateBps }
-        let nowNs = DispatchTime.now().uptimeNanoseconds
-        vtBitrateFloorBps = min(vtBitrateFloorBps, targetBps)
-        let raiseCeiling = isHEVC && targetBps > max(vtBitrateFloorBps * 3 / 2, vtBitrateFloorBps + 2_000_000)
-            && nowNs - vtCreatedNs >= 1_000_000_000
-        if let vtEncoder, !raiseCeiling, vtWidth == width, vtHeight == height, vtColor == color,
+        if let vtEncoder, vtWidth == width, vtHeight == height, vtColor == color,
            (!isHEVC || vtPrefersSpeed == preferSpeed) {
             return (vtEncoder.session, nil, vtEncoder.isLowLatencyRateControl)
         }
@@ -278,8 +275,16 @@ extension TailRTCSession {
         for (key, value) in coreProps {
             _ = VTSessionSetProperty(created, key: key, value: value)
         }
-        let (initBps, initFixed) = stateLock.withLock { ($0.targetBitrateBps, $0.fixedBenchmarkBitrateBps != nil) }
-        applyBitrateProperties(created, bps: initBps, isFixed: initFixed, lowLatency: lowLatencyRateControl)
+        let (initBps, initCapBps, initFixed) = stateLock.withLock {
+            ($0.targetBitrateBps, $0.maxBitrateCapBps, $0.fixedBenchmarkBitrateBps != nil)
+        }
+        applyBitrateProperties(
+            created,
+            bps: initBps,
+            isFixed: initFixed,
+            lowLatency: lowLatencyRateControl,
+            dataRateLimitBps: initFixed ? nil : max(initCapBps, 50_000_000)
+        )
 
         let maxDelayCount = (isHEVC && is4K) ? 1 : 0
         var optionalProps: [(CFString, CFTypeRef)] = [
@@ -304,8 +309,6 @@ extension TailRTCSession {
         vtWidth = width
         vtHeight = height
         vtColor = color
-        vtBitrateFloorBps = initBps
-        vtCreatedNs = nowNs
         vtPrefersSpeed = preferSpeed
         lastEncodeTimestampNs = 0
         lastVTPtsNs = 0
