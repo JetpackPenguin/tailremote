@@ -396,7 +396,7 @@ final class BinaryInputTests: XCTestCase {
         session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x00, code: "Fn"))
         XCTAssertEqual(posted.count, 4)
         XCTAssertEqual(posted[0].type, .flagsChanged)
-        XCTAssertEqual(posted[0].flags, [.maskControl])
+        XCTAssertEqual(posted[0].flags, [.maskControl, CGEventFlags(rawValue: 0x01)])
         XCTAssertEqual(posted[1].type, .flagsChanged)
         XCTAssertEqual(posted[1].flags, [])
         XCTAssertEqual(posted[2].type, .flagsChanged)
@@ -578,5 +578,86 @@ final class BinaryInputTests: XCTestCase {
             XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), expected)
             XCTAssertEqual(posted[1].getIntegerValueField(.keyboardEventKeycode), expected)
         }
+    }
+
+    @MainActor
+    func testDeviceSideModifierFlagsAndRelease() {
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
+            posted.append($0)
+        }
+
+        // MetaLeft down -> KeyV down/up -> MetaLeft up
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x08, code: "MetaLeft"))
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x08, code: "KeyV"))
+        session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x08, code: "KeyV"))
+        session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x00, code: "MetaLeft"))
+        XCTAssertEqual(posted.count, 4)
+        XCTAssertEqual(posted[0].type, .flagsChanged)
+        XCTAssertEqual(posted[0].flags.rawValue, 0x100008)
+        XCTAssertEqual(posted[1].type, .keyDown)
+        XCTAssertEqual(posted[1].flags.rawValue, 0x100008)
+        XCTAssertEqual(posted[2].type, .keyUp)
+        XCTAssertEqual(posted[2].flags.rawValue, 0x100008)
+        XCTAssertEqual(posted[3].type, .flagsChanged)
+        XCTAssertEqual(posted[3].flags.rawValue, 0x0)
+
+        // MetaRight down/up (including when mods bit is omitted on modifier keydown)
+        posted.removeAll()
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x00, code: "MetaRight"))
+        session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x00, code: "MetaRight"))
+        XCTAssertEqual(posted.count, 2)
+        XCTAssertEqual(posted[0].type, .flagsChanged)
+        XCTAssertEqual(posted[0].flags.rawValue, 0x100010)
+        XCTAssertEqual(posted[1].type, .flagsChanged)
+        XCTAssertEqual(posted[1].flags.rawValue, 0x0)
+
+        // All four left/right modifier pairs
+        let pairs: [(code: String, mods: UInt8, expected: UInt64)] = [
+            ("ControlLeft", 0x02, 0x40001),
+            ("ControlRight", 0x02, 0x42000),
+            ("ShiftLeft", 0x01, 0x20002),
+            ("ShiftRight", 0x01, 0x20004),
+            ("AltLeft", 0x04, 0x80020),
+            ("AltRight", 0x04, 0x80040),
+            ("MetaLeft", 0x08, 0x100008),
+            ("MetaRight", 0x08, 0x100010),
+        ]
+        for pair in pairs {
+            posted.removeAll()
+            session.handleDirect(Self.makeKeyFrame(down: true, mods: pair.mods, code: pair.code))
+            session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x00, code: pair.code))
+            XCTAssertEqual(posted.count, 2)
+            XCTAssertEqual(posted[0].flags.rawValue, pair.expected)
+            XCTAssertEqual(posted[1].flags.rawValue, 0x0)
+        }
+
+        // Dual-side hold: ShiftLeft down, ShiftRight down, ShiftLeft up -> ShiftRight preserved, ShiftRight up -> 0
+        posted.removeAll()
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x01, code: "ShiftLeft"))
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x01, code: "ShiftRight"))
+        session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x01, code: "ShiftLeft"))
+        session.handleDirect(Self.makeKeyFrame(down: false, mods: 0x00, code: "ShiftRight"))
+        XCTAssertEqual(posted.count, 4)
+        XCTAssertEqual(posted[0].flags.rawValue, 0x20002)
+        XCTAssertEqual(posted[1].flags.rawValue, 0x20006)
+        XCTAssertEqual(posted[2].flags.rawValue, 0x20004)
+        XCTAssertEqual(posted[3].flags.rawValue, 0x0)
+
+        // Synthetic modifier bit without prior modifier keyDown keeps generic flag; cleared bits do not leak held side bit
+        posted.removeAll()
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x08, code: "KeyV"))
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x08, code: "MetaLeft"))
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x00, code: "KeyA"))
+        XCTAssertEqual(posted.count, 3)
+        XCTAssertEqual(posted[0].flags.rawValue, 0x100000)
+        XCTAssertEqual(posted[1].flags.rawValue, 0x100008)
+        XCTAssertEqual(posted[2].flags.rawValue, 0x0)
+
+        // releaseHeld clears tracked side bits
+        posted.removeAll()
+        session.releaseHeld()
+        session.handleDirect(Self.makeKeyFrame(down: true, mods: 0x08, code: "KeyV"))
+        XCTAssertEqual(posted.last?.flags.rawValue, 0x100000)
     }
 }

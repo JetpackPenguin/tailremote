@@ -192,6 +192,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             for buttonNumber in buttonsDown {
                 let up: CGEventType = buttonNumber == 0 ? .leftMouseUp : buttonNumber == 1 ? .rightMouseUp : .otherMouseUp
                 if let event = Self.makeMouseEvent(type: up, point: point, cgButtonNumber: buttonNumber) {
+                    event.flags = []
                     postEvent(event)
                 }
             }
@@ -445,7 +446,8 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             keysDown.removeAll { $0 == key }
         }
         if Self.modifierKeys.contains(key) { event.type = .flagsChanged }
-        var eventFlags = flags(fromBits: modifiers)
+        let extra: CGEventFlags = down ? (Self.sideModifiers[key]?.generic ?? []) : []
+        var eventFlags = flags(fromBits: modifiers, extra: extra)
         if let classification = Self.keyClassificationFlags[key] {
             eventFlags.formUnion(classification)
         }
@@ -675,15 +677,36 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
         Int32(min(max(-webDelta.rounded(), Double(Int32.min)), Double(Int32.max)))
     }
 
-    private func flags(fromBits bits: Int) -> CGEventFlags {
-        var flags: CGEventFlags = []
+    private func flags(fromBits bits: Int, extra: CGEventFlags = []) -> CGEventFlags {
+        var flags = extra
         if bits & 1 != 0 { flags.insert(.maskShift) }
         if bits & 2 != 0 { flags.insert(.maskControl) }
         if bits & 4 != 0 { flags.insert(.maskAlternate) }
         if bits & 8 != 0 { flags.insert(.maskCommand) }
         if bits & 16 != 0 { flags.insert(.maskAlphaShift) }
+        for key in keysDown {
+            if let side = Self.sideModifiers[key], flags.contains(side.generic) {
+                flags.insert(side.device)
+            }
+        }
         return flags
     }
+
+    private struct SideModifier {
+        let generic: CGEventFlags
+        let device: CGEventFlags
+    }
+
+    private static let sideModifiers: [CGKeyCode: SideModifier] = [
+        0x3B: SideModifier(generic: .maskControl, device: CGEventFlags(rawValue: 0x00000001)),
+        0x3E: SideModifier(generic: .maskControl, device: CGEventFlags(rawValue: 0x00002000)),
+        0x38: SideModifier(generic: .maskShift, device: CGEventFlags(rawValue: 0x00000002)),
+        0x3C: SideModifier(generic: .maskShift, device: CGEventFlags(rawValue: 0x00000004)),
+        0x3A: SideModifier(generic: .maskAlternate, device: CGEventFlags(rawValue: 0x00000020)),
+        0x3D: SideModifier(generic: .maskAlternate, device: CGEventFlags(rawValue: 0x00000040)),
+        0x37: SideModifier(generic: .maskCommand, device: CGEventFlags(rawValue: 0x00000008)),
+        0x36: SideModifier(generic: .maskCommand, device: CGEventFlags(rawValue: 0x00000010)),
+    ]
 
     private static let fnKeyCode: CGKeyCode = 0x3F
     private static let modifierKeys: ClosedRange<CGKeyCode> = 0x36...0x3F
