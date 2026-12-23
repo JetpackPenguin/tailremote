@@ -2,6 +2,7 @@
 #include "media/MediaClock.h"
 #include "media/Desktop.h"
 #include <audioclient.h>
+#include <avrt.h>
 #include <mmdeviceapi.h>
 #include "TailOpus.h"
 #include "tailrtc.h"
@@ -13,6 +14,23 @@
 
 namespace tv {
 namespace {
+class MmcssGuard final {
+public:
+    MmcssGuard() {
+        DWORD taskIndex = 0;
+        handle_ = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+        if (!handle_) handle_ = AvSetMmThreadCharacteristicsW(L"Audio", &taskIndex);
+    }
+    ~MmcssGuard() {
+        if (handle_) AvRevertMmThreadCharacteristics(handle_);
+    }
+    MmcssGuard(const MmcssGuard&) = delete;
+    MmcssGuard& operator=(const MmcssGuard&) = delete;
+
+private:
+    HANDLE handle_ = nullptr;
+};
+
 class DefaultRenderWatcher final : public IMMNotificationClient {
 public:
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
@@ -67,6 +85,7 @@ bool Loopback::start(PacketCallback onPacket) {
     } eventGuard{readyEvent};
     bool readyOk = false;
     thread_ = std::jthread([this, onPacket = std::move(onPacket), readyEvent, &readyOk](std::stop_token stop) mutable {
+        MmcssGuard mmcss;
         auto init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         bool signaled = false;
         auto signalReady = [&](bool ok) {
