@@ -155,7 +155,7 @@ function startViewer() {
   function refreshBadges() {
     if (!display || !prefs) return;
     const isWin = host?.platform === 'windows';
-    const target = viewerMatchTarget(host?.platform);
+    const target = viewerMatchTarget(host?.platform, { virtual: isWin && Boolean(display.isVirtual) });
     const curW = isWin ? (display.pixelWidth || display.width) : display.width;
     const curH = isWin ? (display.pixelHeight || display.height) : display.height;
     const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);

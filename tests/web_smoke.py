@@ -698,7 +698,7 @@ def main() -> int:
             run_touch_cursor_pulse_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_direct_touch_pan_and_drag_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
             run_folder_drop_error_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
-            run_desktop_and_orientation_checks(cdp, f"http://127.0.0.1:{port}", status_state, mode_requests, wait_until)
+            run_desktop_and_orientation_checks(cdp, f"http://127.0.0.1:{port}", status_state, mode_requests, wait_until, win_modes)
             run_trackpad_bottom_check(cdp, f"http://127.0.0.1:{port}", status_state, wait_until)
 
             status_state["codecs"] = ["H265", "H264"]
