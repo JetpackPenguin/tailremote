@@ -223,6 +223,8 @@ export function initSession({
 
   function retire(session, { pageExit = false, deleteRemote = true } = {}) {
     if (!session) return;
+    const id = session.id;
+    session.id = null;
     session.stopInputRecovery?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -236,12 +238,11 @@ export function initSession({
       getTransfer?.()?.resetSession?.();
     }
     session.pc.close();
-    if (deleteRemote && session.id) {
-      const path = '/api/sessions/' + encodeURIComponent(session.id);
+    if (deleteRemote && id) {
+      const path = '/api/sessions/' + encodeURIComponent(id);
       fetch(path, { method: 'DELETE', keepalive: pageExit }).catch(() => {});
     }
   }
-
   function stopSession({ deleteRemote = true } = {}) {
     ov()?.clearSlowConnect();
     clearAutoReconnect(true);
@@ -259,7 +260,6 @@ export function initSession({
     video.srcObject = null;
     $('sound').disabled = true;
   }
-
   const retireOnPageHide = () => {
     ++version;
     retire(current, { pageExit: true });

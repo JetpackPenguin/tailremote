@@ -406,7 +406,7 @@ export function initOverlay({
         }
         return;
       }
-      if (curSession.id) {
+      if (curSession.id && curSession.pc.connectionState === 'connected') {
         const nowMs = Date.now();
         if (hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000) {
           hudPathSession = curSession;

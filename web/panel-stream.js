@@ -225,7 +225,7 @@ export function renderStreamPanel({
     );
   }
   async function readSender(session) {
-    if (samplingSender || !session?.id || !isVisible(session)) return;
+    if (samplingSender || !session?.id || session.pc.connectionState !== 'connected' || !isVisible(session)) return;
     samplingSender = true;
     try {
       const record = await api('/api/sessions/' + encodeURIComponent(session.id) + '/stats');
