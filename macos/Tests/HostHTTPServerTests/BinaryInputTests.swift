@@ -559,7 +559,16 @@ final class BinaryInputTests: XCTestCase {
         let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
             posted.append($0)
         }
-        for (code, expected) in [("ContextMenu", Int64(0x6E)), ("IntlHash", Int64(0x2A)), ("Backslash", Int64(0x2A))] {
+        for (code, expected) in [
+            ("ContextMenu", Int64(0x6E)),
+            ("IntlHash", Int64(0x2A)),
+            ("Backslash", Int64(0x2A)),
+            ("Lang1", Int64(0x68)),
+            ("Lang2", Int64(0x66)),
+            ("KanaMode", Int64(0x68)),
+            ("Convert", Int64(0x68)),
+            ("NonConvert", Int64(0x66)),
+        ] {
             posted.removeAll()
             session.handleDirect(Self.makeKeyFrame(down: true, code: code))
             session.handleDirect(Self.makeKeyFrame(down: false, code: code))

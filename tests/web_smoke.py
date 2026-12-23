@@ -26,6 +26,7 @@ from typing import Any
 if __package__:
     from .e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
     from .e2e.smoke.cdp import CDPClient
+    from .e2e.smoke.web_ime_checks import run_ime_checks
     from .e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
     from .e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
@@ -33,6 +34,7 @@ if __package__:
 else:
     from e2e.smoke.web_auth_checks import AuthSmokeHTTPHandler, run_auth_checks
     from e2e.smoke.cdp import CDPClient
+    from e2e.smoke.web_ime_checks import run_ime_checks
     from e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
@@ -689,6 +691,7 @@ def main() -> int:
 
             # 6) Cross-OS Swap Ctrl / Cmd toggles and swaps ControlLeft <-> MetaLeft in binary DataChannel frames
             run_swap_ctrl_cmd_check(cdp, session_id, status_state, wait_until)
+            run_ime_checks(cdp, session_id, status_state, wait_until)
 
             # 7) Real-browser rVFC + srcObject rebind recovery check
             run_presentation_watchdog_check(cdp, session_id)
