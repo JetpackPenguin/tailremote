@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import Foundation
 
 extension MediaEngine {
@@ -236,13 +237,128 @@ extension MediaEngine {
         return table
     }()
 
+    private typealias CursorSeedFunction = @convention(c) () -> Int32
+
+    private static let currentCursorSeedFunction: CursorSeedFunction? = {
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let symbol = dlsym(rtldDefault, "CGSCurrentCursorSeed")
+            ?? dlsym(rtldDefault, "SLSCurrentCursorSeed") else {
+            return nil
+        }
+        return unsafeBitCast(symbol, to: CursorSeedFunction.self)
+    }()
+
+    static func currentSystemCursorSeed() -> Int32? {
+        guard let fn = currentCursorSeedFunction else { return nil }
+        let seed = fn()
+        return seed != 0 ? seed : nil
+    }
+
+    @MainActor
+    struct CursorShapeCache {
+        private struct SeedEntry {
+            let seed: Int32
+            let shape: String
+        }
+
+        private struct IdentityEntry {
+            weak var cursor: NSCursor?
+            weak var image: NSImage?
+            let hotSpot: NSPoint
+            let imageSize: NSSize
+            let representationIDs: [ObjectIdentifier]
+            let shape: String
+
+            func matches(_ candidate: NSCursor) -> Bool {
+                guard let cursor, cursor === candidate,
+                      let image, image === candidate.image,
+                      hotSpot == candidate.hotSpot,
+                      imageSize == candidate.image.size else {
+                    return false
+                }
+                let reps = candidate.image.representations
+                guard reps.count == representationIDs.count else { return false }
+                for index in reps.indices where ObjectIdentifier(reps[index]) != representationIDs[index] {
+                    return false
+                }
+                return true
+            }
+        }
+
+        private var seedEntry: SeedEntry?
+        private var identityEntry: IdentityEntry?
+
+        mutating func reset() {
+            seedEntry = nil
+            identityEntry = nil
+        }
+
+        mutating func currentShape(
+            seedProvider: () -> Int32?,
+            cursorProvider: () -> NSCursor?,
+            shapeResolver: (NSCursor) -> String
+        ) -> String {
+            if let seed = seedProvider(), seed != 0 {
+                if let entry = seedEntry, entry.seed == seed {
+                    return entry.shape
+                }
+                guard let current = cursorProvider() else {
+                    seedEntry = nil
+                    identityEntry = nil
+                    return "default"
+                }
+                let shape: String
+                if let identity = identityEntry, identity.matches(current) {
+                    shape = identity.shape
+                } else {
+                    shape = shapeResolver(current)
+                    identityEntry = Self.makeIdentityEntry(for: current, shape: shape)
+                }
+                seedEntry = SeedEntry(seed: seed, shape: shape)
+                return shape
+            }
+
+            seedEntry = nil
+            guard let current = cursorProvider() else {
+                identityEntry = nil
+                return "default"
+            }
+            if let identity = identityEntry, identity.matches(current) {
+                return identity.shape
+            }
+            let shape = shapeResolver(current)
+            identityEntry = Self.makeIdentityEntry(for: current, shape: shape)
+            return shape
+        }
+
+        private static func makeIdentityEntry(for cursor: NSCursor, shape: String) -> IdentityEntry {
+            IdentityEntry(
+                cursor: cursor,
+                image: cursor.image,
+                hotSpot: cursor.hotSpot,
+                imageSize: cursor.image.size,
+                representationIDs: cursor.image.representations.map(ObjectIdentifier.init),
+                shape: shape
+            )
+        }
+    }
+
+    private static var systemCursorCache = CursorShapeCache()
+
+    static func resetCursorShapeCache() {
+        systemCursorCache.reset()
+    }
+
     static func cursorShape(for cursor: NSCursor) -> String {
         guard let fingerprint = cursorFingerprint(cursor) else { return "default" }
         return knownCursorShapes[fingerprint] ?? "default"
     }
 
     static func currentCursorShape() -> String {
-        guard let current = NSCursor.currentSystem else { return "default" }
-        return cursorShape(for: current)
+        systemCursorCache.currentShape(
+            seedProvider: { currentSystemCursorSeed() },
+            cursorProvider: { NSCursor.currentSystem },
+            shapeResolver: { cursorShape(for: $0) }
+        )
     }
 }

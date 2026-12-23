@@ -650,6 +650,7 @@ private final class ActiveSession {
 
     private func startCursorPolling() {
         guard cursorTask == nil else { return }
+        MediaEngine.resetCursorShapeCache()
         cursorTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled, !self.closed {
                 let shape = MediaEngine.currentCursorShape()
