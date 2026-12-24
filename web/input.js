@@ -288,10 +288,18 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (!codes.length) return;
     releaseLatchedCodes(codes, (action, code, flags) => key(action, code, flags));
   }
-  function keyTap(code) {
-    key('down', code, 0);
-    key('up', code, 0);
-    if (latched.size && !modifierBits[code]) clearLatched();
+  function keyTap(code, shift = false) {
+    const consumed = latched.size && !modifierBits[code] ? consumeLatched() : [];
+    flushPendingTapRef?.();
+    queuedMove = null;
+    enqueue(() => {
+      const pressShift = shift && !modifierBits[code] && !wireHeld.has('ShiftLeft') && !wireHeld.has('ShiftRight');
+      if (pressShift) emitKey('down', 'ShiftLeft', 0);
+      emitKey('down', code, 0);
+      emitKey('up', code, 0);
+      if (pressShift) emitKey('up', 'ShiftLeft', 0);
+      if (consumed.length) releaseLatchedCodes(consumed, emitKey);
+    });
   }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;

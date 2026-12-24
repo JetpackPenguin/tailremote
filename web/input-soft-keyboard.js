@@ -32,6 +32,61 @@ export function isClipboardShortcut(code, mods) {
   return null;
 }
 
+const softUnshiftedCodes = {
+  ' ': 'Space',
+  '-': 'Minus',
+  '=': 'Equal',
+  '[': 'BracketLeft',
+  ']': 'BracketRight',
+  '\\': 'Backslash',
+  ';': 'Semicolon',
+  "'": 'Quote',
+  '`': 'Backquote',
+  ',': 'Comma',
+  '.': 'Period',
+  '/': 'Slash',
+};
+
+const softShiftedCodes = {
+  '!': 'Digit1',
+  '@': 'Digit2',
+  '#': 'Digit3',
+  '$': 'Digit4',
+  '%': 'Digit5',
+  '^': 'Digit6',
+  '&': 'Digit7',
+  '*': 'Digit8',
+  '(': 'Digit9',
+  ')': 'Digit0',
+  '_': 'Minus',
+  '+': 'Equal',
+  '{': 'BracketLeft',
+  '}': 'BracketRight',
+  '|': 'Backslash',
+  ':': 'Semicolon',
+  '"': 'Quote',
+  '\u201c': 'Quote',
+  '\u201d': 'Quote',
+  '~': 'Backquote',
+  '<': 'Comma',
+  '>': 'Period',
+  '?': 'Slash',
+};
+
+export function resolveSoftShortcut(value, mods) {
+  if (typeof value !== 'string' || value.length !== 1 || !mods) return null;
+  if (/^[a-z]$/i.test(value)) return { code: 'Key' + value.toUpperCase(), shift: false };
+  if (/^\d$/.test(value)) return { code: 'Digit' + value, shift: false };
+  const unshifted = softUnshiftedCodes[value];
+  if (unshifted) return { code: unshifted, shift: false };
+  if (mods & 14) {
+    if (value === '\u2018' || value === '\u2019') return { code: 'Quote', shift: false };
+    const shifted = softShiftedCodes[value];
+    if (shifted) return { code: shifted, shift: true };
+  }
+  return null;
+}
+
 const hangulDegradedKeys = new Set(['', 'HangulMode', 'Process', 'Unidentified', 'Alt', 'AltGraph']);
 const hangulDegradedKeyCodes = new Set([21, 18, 229]);
 const imeKeyCodes = new Map([
@@ -261,9 +316,10 @@ export function installSoftKeyboard({
   function flushText() {
     const value = softKeyboard.value.replace(/^\u200b/, '');
     if (value) {
-      if (latched.size && /^[a-z\d]$/i.test(value)) {
-        const code = /[a-z]/i.test(value) ? 'Key' + value.toUpperCase() : 'Digit' + value;
-        const mods = modifiers();
+      const mods = latched.size ? modifiers() : 0;
+      const shortcut = mods ? resolveSoftShortcut(value, mods) : null;
+      if (shortcut) {
+        const { code, shift } = shortcut;
         const clipAction = isClipboardShortcut(code, mods);
         if (clipAction === 'paste' && onBeforePaste) {
           const consumed = consumeLatched ? consumeLatched() : [];
@@ -283,7 +339,7 @@ export function installSoftKeyboard({
           if (clipAction === 'copy' && onRemoteClipboardAction) {
             enqueue(() => onRemoteClipboardAction());
           }
-          keyTap(code);
+          keyTap(code, shift);
         }
       } else {
         let chunk = '';
