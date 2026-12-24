@@ -159,10 +159,11 @@ else
     DEPENDS="libc6, libssl3t64 | libssl3, libwayland-client0, libpipewire-0.3-0t64 | libpipewire-0.3-0, libsystemd0, libei1, ${DLOPEN_DEPENDS}"
 fi
 
+SW_CODEC_RECOMMENDS="libx264-165 | libx264-164 | libx264-163 | libopenh264-8 | libopenh264-7 | libopenh264-6"
 if [[ "$ARCH" == "amd64" ]]; then
-    RECOMMENDS="libva2, libva-drm2, mesa-va-drivers, intel-media-va-driver, libx264-164 | libx264-163 | libopenh264-7, xdg-desktop-portal, wl-clipboard"
+    RECOMMENDS="libva2, libva-drm2, mesa-va-drivers, intel-media-va-driver, ${SW_CODEC_RECOMMENDS}, xdg-desktop-portal, wl-clipboard"
 else
-    RECOMMENDS="libva2, libva-drm2, mesa-va-drivers, libx264-164 | libx264-163 | libopenh264-7, xdg-desktop-portal, wl-clipboard"
+    RECOMMENDS="libva2, libva-drm2, mesa-va-drivers, ${SW_CODEC_RECOMMENDS}, xdg-desktop-portal, wl-clipboard"
 fi
 
 install -dm755 "${STAGE_DIR}/DEBIAN"
