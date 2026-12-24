@@ -54,6 +54,10 @@ static void rate_window_estimate(const tailrtc_bwe_ack_sample_t *ring,
         if (t > win_start_us && t <= now_us) sum_bytes += ring[i].bytes;
     }
     if (sum_bytes > 0u) {
+        if (!use_ema && sum_bytes < 2400u) {
+            *io_bps = 0.0;
+            return;
+        }
         double inst_bps = ((double)sum_bytes * 8.0 * 1e6) / (double)span_us;
         if (!use_ema || *io_bps <= 0.0) {
             *io_bps = inst_bps;
