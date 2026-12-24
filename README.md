@@ -66,11 +66,11 @@ Read https://tailremote.com/SKILL.md and install TailRemote on this machine
 
 Or, if you prefer the traditional way:
 
-| Platform | Requirements | Direct Download |
-| :--- | :--- | :--- |
-| **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.57 MB) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |
-| **Windows** | Windows 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64-setup.exe) (0.53 MB) · [Portable .zip](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64.zip) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-windows-x64-setup.exe) |
-| **Linux** | Wayland · Arch (x86_64) · Ubuntu / Debian (amd64 / arm64) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/LewisOrton/tailremote/releases/latest) (~0.30 MB) · [Support Matrix](linux/README.md) |
+| Platform | Download |
+| :--- | :--- |
+| **macOS** · 14.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.57 MB) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |
+| **Windows** · 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64-setup.exe) (0.53 MB) · [Portable .zip](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64.zip) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-windows-x64-setup.exe) |
+| **Linux** · Wayland ([Support Matrix](linux/README.md)) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/LewisOrton/tailremote/releases/latest) (~0.30 MB) |
 
 1. **Install the host** on the machine you want to control - on macOS, drag **TailRemote.app** to `/Applications` and grant **Screen Recording** & **Accessibility**; on Windows, run the single-file installer (see [windows/README.md](windows/README.md)); on Linux (Wayland), install the `.pkg.tar.zst` or `.deb` package and enable `tailremote-host.service` (see [linux/README.md](linux/README.md) for the full support matrix).
 2. **Enable HTTPS Certificates** in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) - or switch TailRemote to **LAN / VPN** mode for local networks, Headscale, NetBird, ZeroTier, or custom WireGuard.
@@ -86,7 +86,7 @@ Or, if you prefer the traditional way:
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/compare-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/compare-light.svg" />
-  <img src="docs/assets/compare-dark.svg" width="800" alt="TailRemote feature comparison matrix against TeamViewer, RustDesk, Parsec, and Moonlight + Sunshine: 0.5 MB native host, any browser viewer without an app, no vendor account or paywall, 120fps hardware HEVC, built-in virtual display and screen match, remote unlock, agent-friendly CLI and SKILL.md, Linux Wayland host, and Windows HDR10" />
+  <img src="docs/assets/compare-dark.svg" width="800" alt="TailRemote feature comparison matrix against TeamViewer, RustDesk, Parsec, and Moonlight + Sunshine: 0.5 MB native host, any browser viewer without an app, no vendor account or paywall, 120fps hardware HEVC, built-in virtual display and screen match, remote unlock, agent-friendly CLI and SKILL.md, Linux Wayland host, and 3-OS HDR10" />
 </picture>
 </div>
 
@@ -103,10 +103,10 @@ Or, if you prefer the traditional way:
 | **Remote unlock (Lock / UAC)** | **Yes** | **Yes** | **Yes** | **Yes** | **Yes** |
 | **Agent-friendly** | **Yes** (CLI + `SKILL.md`) | No | No | No | No |
 | **Linux host** | **Yes** (Wayland · [matrix](linux/README.md)) | **Yes** | **Yes** | Client only | **Yes** |
-| **HDR10 streaming** | **Yes** (Windows) | No | No | No | **Yes** |
+| **HDR10 streaming** | **Yes** | No | No | No | **Yes** |
 | **Ad-hoc support (no VPN)** | No | **Yes** | **Yes** | Account | No |
-| **4:4:4 chroma** | No (4:2:0) | No | **Yes** | Paid (Warp) | **Yes** |
-| **Gamepad** | No | No | No | **Yes** | **Yes** |
+| **4:4:4 chroma** | Planned | No | **Yes** | Paid (Warp) | **Yes** |
+| **Gamepad** | Planned | No | No | **Yes** | **Yes** |
 
 </details>
 
