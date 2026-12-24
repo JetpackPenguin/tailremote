@@ -290,6 +290,7 @@ bool enableVirtualDisplayDevNode(HDEVINFO devices, SP_DEVINFO_DATA& data) {
     return false;
 }
 
+// Restart device via PnP when elevated to avoid upstream Virtual-Display-Driver#351.
 bool reloadVirtualDisplayDriver(bool* leftDisabled = nullptr) {
     if (leftDisabled) *leftDisabled = false;
     if (!isProcessElevated()) return sendPipeCommand(L"RELOAD_DRIVER");
