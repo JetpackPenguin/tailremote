@@ -6,7 +6,7 @@
 #include <systemd/sd-bus.h>
 
 #define ACCESSIBLE "org.a11y.atspi.Accessible"
-enum { ATSPI_ROLE_PASSWORD_TEXT = 40, ATSPI_ROLE_ENTRY = 79,
+enum { ATSPI_ROLE_PASSWORD_TEXT = 40,
        ATSPI_STATE_ACTIVE = 1, ATSPI_STATE_EDITABLE = 7, ATSPI_STATE_FOCUSED = 12 };
 
 typedef struct { char bus[256]; char path[512]; bool active; unsigned depth; } focus_object;

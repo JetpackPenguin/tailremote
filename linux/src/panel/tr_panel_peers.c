@@ -291,7 +291,8 @@ static bool panel_peer_visible_equal(const tr_panel_peer_t *a, const tr_panel_pe
 }
 
 static bool merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fresh, size_t fresh_count) {
-    tr_panel_peer_t prev[TR_DISCOVERY_MAX_PEERS];
+    tr_panel_peer_t *prev = calloc(TR_DISCOVERY_MAX_PEERS, sizeof(*prev));
+    if (!prev) return false;
     size_t prev_count = st->peer_count;
     if (prev_count > TR_DISCOVERY_MAX_PEERS) prev_count = TR_DISCOVERY_MAX_PEERS;
     if (prev_count > 0) {
@@ -340,20 +341,21 @@ static bool merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fres
     }
     tr_panel_sync_peer_incoming_flags(st);
 
-    if (st->peer_count != prev_count) return true;
-    for (size_t i = 0; i < st->peer_count; ++i) {
-        if (!panel_peer_visible_equal(&st->peers[i], &prev[i])) return true;
+    bool changed = (st->peer_count != prev_count);
+    for (size_t i = 0; !changed && i < st->peer_count; ++i) {
+        if (!panel_peer_visible_equal(&st->peers[i], &prev[i])) changed = true;
     }
-    return false;
+    free(prev);
+    return changed;
 }
 
 static void *peer_probe_worker(void *arg) {
     tr_wl_panel_t *p = (tr_wl_panel_t *)arg;
-    tr_panel_peer_t found[TR_DISCOVERY_MAX_PEERS];
-    size_t count = probe_peers_discover(&p->probe_stop, found, TR_DISCOVERY_MAX_PEERS);
+    tr_panel_peer_t *found = calloc(TR_DISCOVERY_MAX_PEERS, sizeof(*found));
+    size_t count = found ? probe_peers_discover(&p->probe_stop, found, TR_DISCOVERY_MAX_PEERS) : 0;
 
     pthread_mutex_lock(&p->probe_mu);
-    if (!atomic_load(&p->probe_stop)) {
+    if (found && !atomic_load(&p->probe_stop)) {
         if (count > TR_DISCOVERY_MAX_PEERS) count = TR_DISCOVERY_MAX_PEERS;
         if (count > 0) {
             memcpy(p->probe_result, found, count * sizeof(tr_panel_peer_t));
@@ -363,6 +365,7 @@ static void *peer_probe_worker(void *arg) {
     }
     p->probe_done = true;
     pthread_mutex_unlock(&p->probe_mu);
+    free(found);
     return NULL;
 }
 
@@ -394,7 +397,7 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
     if (!p->probe_thread_active || !p->probe_mu_init) return;
     bool done = false;
     bool has_res = false;
-    tr_panel_peer_t fresh[TR_DISCOVERY_MAX_PEERS];
+    tr_panel_peer_t *fresh = NULL;
     size_t fresh_count = 0;
 
     pthread_mutex_lock(&p->probe_mu);
@@ -404,7 +407,13 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
         fresh_count = p->probe_result_count;
         if (fresh_count > TR_DISCOVERY_MAX_PEERS) fresh_count = TR_DISCOVERY_MAX_PEERS;
         if (fresh_count > 0) {
-            memcpy(fresh, p->probe_result, fresh_count * sizeof(tr_panel_peer_t));
+            fresh = calloc(fresh_count, sizeof(*fresh));
+            if (fresh) {
+                memcpy(fresh, p->probe_result, fresh_count * sizeof(tr_panel_peer_t));
+            } else {
+                has_res = false;
+                fresh_count = 0;
+            }
         }
         p->probe_has_result = false;
     }
@@ -436,4 +445,5 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
             tr_panel_relayout(p);
         }
     }
+    free(fresh);
 }

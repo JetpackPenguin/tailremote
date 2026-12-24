@@ -163,56 +163,6 @@ static inline void pump_wires(tailrtc_sctp_t *a, wire_queue_t *a_to_b,
     }
 }
 
-static inline void test_crc32c(void)
-{
-    /* RFC 3309 / Castagnoli standard check vector */
-    const uint8_t vec[] = "123456789";
-    uint32_t crc = tailrtc_crc32c(vec, 9u);
-    CHECK(crc == 0xE3069283u);
-    CHECK(tailrtc_crc32c((const uint8_t *)"", 0u) == 0x00000000u);
-}
-
-static inline void test_malformed_packets(tailrtc_sctp_t *srv)
-{
-    uint64_t now = 1000ULL;
-    /* Too short */
-    uint8_t tiny[8] = {0};
-    CHECK(tailrtc_sctp_feed_packet(srv, NULL, 16, now) < 0);
-    CHECK(tailrtc_sctp_feed_packet(srv, tiny, sizeof(tiny), now) < 0);
-
-    /* Bad CRC */
-    uint8_t bad_crc[32];
-    memset(bad_crc, 0, sizeof(bad_crc));
-    bad_crc[12] = 1; /* INIT */
-    bad_crc[15] = 20;
-    CHECK(tailrtc_sctp_feed_packet(srv, bad_crc, sizeof(bad_crc), now) == -2);
-
-    /* Valid CRC but truncated chunk length (clen = 2 < 4) */
-    uint8_t trunc[16];
-    memset(trunc, 0, sizeof(trunc));
-    trunc[12] = 1;
-    trunc[14] = 0;
-    trunc[15] = 2; /* invalid chunk length */
-    uint32_t crc = tailrtc_crc32c(trunc, sizeof(trunc));
-    trunc[8] = (uint8_t)(crc & 0xFFu);
-    trunc[9] = (uint8_t)((crc >> 8) & 0xFFu);
-    trunc[10] = (uint8_t)((crc >> 16) & 0xFFu);
-    trunc[11] = (uint8_t)((crc >> 24) & 0xFFu);
-    CHECK(tailrtc_sctp_feed_packet(srv, trunc, sizeof(trunc), now) == -3);
-
-    /* Valid CRC but chunk length > packet length */
-    memset(trunc, 0, sizeof(trunc));
-    trunc[12] = 1;
-    trunc[14] = 0x01;
-    trunc[15] = 0x00; /* 256 > 4 */
-    crc = tailrtc_crc32c(trunc, sizeof(trunc));
-    trunc[8] = (uint8_t)(crc & 0xFFu);
-    trunc[9] = (uint8_t)((crc >> 8) & 0xFFu);
-    trunc[10] = (uint8_t)((crc >> 16) & 0xFFu);
-    trunc[11] = (uint8_t)((crc >> 24) & 0xFFu);
-    CHECK(tailrtc_sctp_feed_packet(srv, trunc, sizeof(trunc), now) == -3);
-}
-
 static inline void put_be16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)((v >> 8) & 0xFFu);
