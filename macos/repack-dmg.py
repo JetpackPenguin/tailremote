@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Repack the two HFS+ ULMO payloads around the ARM64 instruction boundary."""
+"""Repack HFS+ ULMO payloads and compact the UDIF container."""
 
-import base64
 import lzma
 from pathlib import Path
 import plistlib
@@ -13,6 +12,11 @@ import zlib
 
 ENTRY = struct.Struct('>IIQQQQ')
 ULMO = 0x80000008
+PRESETS = {
+    'code': ['--arm64', '--lzma2=preset=6e,dict=2MiB,lc=2,lp=2,pb=2,mf=bt2,nice=273,depth=64'],
+    'data': ['--lzma2=preset=6e,dict=1MiB,lc=2,lp=0,pb=2,mf=bt2,nice=48,depth=1024'],
+    'meta': ['--lzma2=preset=6e,dict=1MiB,lc=0,lp=0,pb=1'],
+}
 
 
 def disk_bytes(image, table):
@@ -51,14 +55,19 @@ def instruction_end(binary):
     raise ValueError('__TEXT,__objc_stubs section not found')
 
 
-def compress(payload, code):
-    options = ['--arm64', '--lzma2=preset=6e,dict=2MiB,lc=2,lp=2,pb=2'] if code else [
-        '--lzma2=preset=6,dict=1MiB']
+def compress(payload, preset):
     result = subprocess.run(['xz', '--check=none', '--threads=+1', '--block-size=4MiB',
-                             *options, '-c'], input=payload, capture_output=True, check=True).stdout
+                             *PRESETS[preset], '-c'], input=payload, capture_output=True, check=True).stdout
     if lzma.decompress(result) != payload:
         raise ValueError('Recompressed payload differs')
     return result
+
+
+def compact_xml(plist):
+    xml = plistlib.dumps(plist)
+    xml = re.sub(rb'>\s+<', b'><', xml)
+    xml = re.sub(rb'<data>(.*?)</data>', lambda m: re.sub(rb'\s+', b'', m.group(0)), xml, flags=re.S)
+    return xml.strip()
 
 
 def repack(path, executable):
@@ -67,19 +76,21 @@ def repack(path, executable):
     if trailer[:4] != b'koly' or struct.unpack_from('>Q', trailer, 24)[0] != 0:
         raise ValueError('Expected a UDIF image with data fork at offset zero')
     xml_offset, xml_length = struct.unpack_from('>QQ', trailer, 216)
-    xml = image[xml_offset:xml_offset + xml_length]
-    tables = plistlib.loads(xml)['resource-fork']['blkx']
+    plist = plistlib.loads(image[xml_offset:xml_offset + xml_length])
+    tables = plist['resource-fork']['blkx']
     if len(tables) != 1:
         raise ValueError('Expected one whole-disk HFS+ blkx table')
     old_table = tables[0]['Data']
-    table = bytearray(old_table)
-    disk = disk_bytes(image, table)
+    if struct.unpack_from('>Q', old_table, 24)[0] != 0:
+        raise ValueError('Expected blkx data fork base at offset zero')
+    disk = disk_bytes(image, old_table)
     binary = executable.read_bytes()
     binary_offset = disk.find(binary)
     if binary_offset < 0 or disk.find(binary, binary_offset + 1) >= 0:
         raise ValueError('Expected one contiguous TailRemote executable in HFS+')
     boundary = (binary_offset + instruction_end(binary) + 511) // 512
-    entries = [list(ENTRY.unpack_from(table, offset)) for offset in range(204, len(table), 40)]
+    entries = [list(ENTRY.unpack_from(old_table, offset))
+               for offset in range(204, len(old_table), ENTRY.size)]
     main = sorted((i for i, e in enumerate(entries) if e[0] == ULMO),
                   key=lambda i: entries[i][5], reverse=True)[:2]
     first, second = sorted(main, key=lambda i: entries[i][2])
@@ -87,52 +98,47 @@ def repack(path, executable):
     end = b[2] + b[3]
     if a[2] + a[3] != b[2] or not a[2] < boundary < end:
         raise ValueError('Expected two adjacent main payloads containing the instruction boundary')
-    replacements = {
-        first: compress(disk[a[2] * 512:boundary * 512], True),
-        second: compress(disk[boundary * 512:end * 512], False),
-    }
-    fork_length = struct.unpack_from('>Q', trailer, 32)[0]
-    fork = bytearray()
-    cursor = 0
-    shifts = []
-    for i in sorted((i for i, e in enumerate(entries) if e[5]), key=lambda i: entries[i][4]):
-        e = entries[i]
-        offset, length = e[4:6]
-        fork.extend(image[cursor:offset])
-        new_offset = len(fork)
-        payload = replacements.get(i, image[offset:offset + length])
-        fork.extend(payload)
-        shifts.append((offset, offset + length, new_offset, len(payload)))
-        e[4:6] = new_offset, len(payload)
-        cursor = offset + length
-    fork.extend(image[cursor:fork_length])
-    for e in entries:
-        if not e[5] and e[4]:
-            for start, stop, new_start, length in reversed(shifts):
-                if e[4] >= stop:
-                    e[4] += new_start + length - stop
-                    break
     a[3] = boundary - a[2]
     b[2], b[3] = boundary, end - boundary
-    for i, e in enumerate(entries):
-        ENTRY.pack_into(table, 204 + i * 40, *e)
+    replacements = {
+        first: compress(disk[a[2] * 512:boundary * 512], 'code'),
+        second: compress(disk[boundary * 512:end * 512], 'data'),
+    }
+    for i, entry in enumerate(entries):
+        if entry[0] == ULMO and entry[5] and i not in replacements:
+            candidate = compress(disk[entry[2] * 512:(entry[2] + entry[3]) * 512], 'meta')
+            if len(candidate) < entry[5]:
+                replacements[i] = candidate
+    fork = bytearray()
+    runs = []
+    for i, entry in enumerate(entries):
+        kind, comment, start, sectors, data_offset, length = entry
+        if length:
+            payload = replacements.get(i, image[data_offset:data_offset + length])
+            data_offset = len(fork)
+            length = len(payload)
+            fork.extend(payload)
+        elif data_offset:
+            data_offset = len(fork)
+        if (kind == 0 and length == 0 and runs
+                and runs[-1][0] == 0 and runs[-1][5] == 0
+                and runs[-1][2] + runs[-1][3] == start):
+            runs[-1][3] += sectors
+            continue
+        runs.append([kind, comment, start, sectors, data_offset, length])
+    table = bytearray(old_table[:204])
+    struct.pack_into('>I', table, 200, len(runs))
+    for run in runs:
+        table.extend(ENTRY.pack(*run))
     if disk_bytes(fork, table) != disk:
         raise ValueError('Repacked HFS+ disk differs from the original')
-
-    def replace_data(match):
-        body = match.group(1)
-        if base64.b64decode(body) != old_table:
-            return match.group(0)
-        encoded = iter(base64.b64encode(table))
-        patched = bytes(c if chr(c).isspace() else next(encoded) for c in body)
-        return b'<data>' + patched + b'</data>'
-
-    patched_xml = re.sub(rb'<data>(.*?)</data>', replace_data, xml, flags=re.S)
-    if len(patched_xml) != len(xml) or plistlib.loads(patched_xml)['resource-fork']['blkx'][0]['Data'] != table:
-        raise ValueError('blkx XML replacement failed')
+    tables[0]['Data'] = bytes(table)
+    patched_xml = compact_xml(plist)
+    if plistlib.loads(patched_xml) != plist:
+        raise ValueError('Compacted UDIF plist differs from the original')
     struct.pack_into('>III', trailer, 80, 2, 32, zlib.crc32(fork))
     struct.pack_into('>Q', trailer, 32, len(fork))
-    struct.pack_into('>Q', trailer, 216, len(fork))
+    struct.pack_into('>QQ', trailer, 216, len(fork), len(patched_xml))
     output = bytes(fork) + patched_xml + image[xml_offset + xml_length:-512] + trailer
     temporary = path.with_suffix('.repack.dmg')
     temporary.write_bytes(output)
