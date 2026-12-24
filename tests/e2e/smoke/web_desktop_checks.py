@@ -723,7 +723,11 @@ def run_windows_virtual_match_screen_check(
         if read_ui() != {"hidden": False, "disabled": True, "label": "Matched (2940 × 1912)", "actionsHidden": False, "selectValue": "2940 × 1912", "dotHidden": True}:
             raise RuntimeError(f"Unexpected Windows VDD post-match state (B->A): {read_ui()!r}")
 
-        # 4) Degenerate 0x0 and out-of-range (>32768) targets stay hidden even on Windows virtual display
+        # 4) Clamp [640x480, 8192x8192], and degenerate 0x0 / out-of-range (>32768) targets stay hidden on Windows virtual display
+        set_metrics(500, 400, 1)
+        wait_until(lambda: not read_ui()["hidden"] and read_ui()["label"] == "Match my screen (640 × 480)", lambda: f"Min clamp target mismatch: {read_ui()!r}")
+        set_metrics(10000, 9000, 1)
+        wait_until(lambda: not read_ui()["hidden"] and read_ui()["label"] == "Match my screen (8192 × 8192)", lambda: f"Max clamp target mismatch: {read_ui()!r}")
         set_metrics(0, 0, 1)
         wait_until(lambda: read_ui()["hidden"] and read_ui()["actionsHidden"], lambda: f"0x0 target did not hide Match Screen: {read_ui()!r}")
         set_metrics(40000, 20000, 1)

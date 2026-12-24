@@ -111,6 +111,21 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                     {op: 6, mods: 1, code: 'ShiftLeft'}, {op: 6, mods: 0, code: 'ShiftRight'},
                   ]);
                   fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  fire('keydown', 'Shift', '', {location: 0, repeat: true, shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 0, shiftKey: false});
+                  checkKeys('empty-code Right Shift degraded repeat and release', [
+                    {op: 5, mods: 1, code: 'ShiftRight'}, {op: 5, mods: 1, code: 'ShiftRight'},
+                    {op: 6, mods: 0, code: 'ShiftRight'},
+                  ]);
+                  fire('keydown', 'Shift', '', {location: 1, shiftKey: true});
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 0, shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 0, shiftKey: false});
+                  checkKeys('overlapping empty-code Shifts ambiguous release', [
+                    {op: 5, mods: 1, code: 'ShiftLeft'}, {op: 5, mods: 1, code: 'ShiftRight'},
+                    {op: 6, mods: 1, code: 'ShiftRight'}, {op: 6, mods: 0, code: 'ShiftLeft'},
+                  ]);
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
                   stage.blur();
                   checkKeys('stage blur releases empty-code ShiftRight', [
                     {op: 5, mods: 1, code: 'ShiftRight'}, {op: 6, mods: 0, code: 'ShiftRight'},
