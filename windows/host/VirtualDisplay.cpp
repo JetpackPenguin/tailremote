@@ -534,8 +534,6 @@ bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
     }
     int pxW = policy::virtualPixelSide(width, hiDPI, 640);
     int pxH = policy::virtualPixelSide(height, hiDPI, 480);
-    pxW &= ~1;
-    pxH &= ~1;
 
     const auto savedPhysical = snapshotPhysicalModes();
 

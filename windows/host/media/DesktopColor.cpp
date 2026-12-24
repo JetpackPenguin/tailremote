@@ -491,7 +491,6 @@ bool Desktop::convert(ID3D11Texture2D* texture, std::string* err) {
     stream.Enable = TRUE;
     stream.pInputSurface = input.Get();
     if (!setHrError(processorContext_->VideoProcessorBlt(processor_.Get(), output_.Get(), 0, 1, &stream), "Convert desktop to NV12", err)) return false;
-    cachedSrcTex_ = texture;
     return true;
 }
 } // namespace tv

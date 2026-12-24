@@ -66,7 +66,6 @@ void sortPeersByName(std::vector<TailnetPeer>& list) {
 }
 static std::vector<TailnetPeer> sweepDesktops(
     const std::vector<TailnetPeer>& peers,
-    std::function<void(const std::vector<TailnetPeer>&)> onPartial,
     const std::atomic_bool* stop = nullptr) {
     std::vector<TailnetPeer> desktopPeers;
     desktopPeers.reserve(peers.size());
@@ -133,18 +132,11 @@ static std::vector<TailnetPeer> sweepDesktops(
         } joinGuard{workers};
         for (size_t i = 0; i < count; ++i) {
             const TailnetPeer& peer = desktopPeers[base + i];
-            workers.emplace_back([&probePeer, &found, &foundMutex, &onPartial, peer]() {
+            workers.emplace_back([&probePeer, &found, &foundMutex, peer]() {
                 if (auto item = probePeer(peer)) {
-                    std::vector<TailnetPeer> snapshot;
-                    {
-                        std::lock_guard lock(foundMutex);
-                        found.push_back(std::move(*item));
-                        sortPeersByName(found);
-                        if (onPartial) snapshot = found;
-                    }
-                    if (onPartial && !snapshot.empty()) {
-                        onPartial(snapshot);
-                    }
+                    std::lock_guard lock(foundMutex);
+                    found.push_back(std::move(*item));
+                    sortPeersByName(found);
                 }
             });
         }
@@ -220,7 +212,7 @@ static std::vector<TailnetPeer> mergeOffline(std::vector<TailnetPeer> found,
     sortPeersByName(found);
     return found;
 }
-PeerCache::PeerCache() : worker_([this] { run(); }) {}
+PeerCache::PeerCache(std::chrono::milliseconds ttl) : ttl_(ttl), worker_([this] { run(); }) {}
 PeerCache::~PeerCache() {
     {
         std::lock_guard lock(mu_);
@@ -229,6 +221,10 @@ PeerCache::~PeerCache() {
     }
     worker_.join();
 }
+void PeerCache::setTtl(std::chrono::milliseconds ttl) {
+    std::lock_guard lock(mu_);
+    ttl_ = ttl;
+}
 void PeerCache::run() {
     std::unique_lock lock(mu_);
     while (!stopping_) {
@@ -236,7 +232,7 @@ void PeerCache::run() {
         if (stopping_) break;
         auto nodes = nodes_;
         lock.unlock();
-        auto found = sweepDesktops(nodes, nullptr, &stopping_);
+        auto found = sweepDesktops(nodes, &stopping_);
         lock.lock();
         peers_ = std::move(found);
         refreshed_ = std::chrono::steady_clock::now();
@@ -254,7 +250,7 @@ std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, b
 std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, bool refresh, bool wait) {
     std::unique_lock lock(mu_);
     if (!requested_ && (!ready_ || refresh ||
-        std::chrono::steady_clock::now() - refreshed_ >= std::chrono::seconds(5))) {
+        std::chrono::steady_clock::now() - refreshed_ >= ttl_)) {
         nodes_ = nodes;
         requested_ = true;
         cv_.notify_all();
@@ -264,9 +260,8 @@ std::vector<TailnetPeer> PeerCache::get(const std::vector<TailnetPeer>& nodes, b
     lock.unlock();
     return mergeOffline(std::move(snapshot), nodes);
 }
-std::vector<TailnetPeer> availableDesktops(const std::vector<TailnetPeer>& peers,
-    std::function<void(const std::vector<TailnetPeer>&)> onPartial) {
-    return mergeOffline(sweepDesktops(peers, std::move(onPartial)), peers);
+std::vector<TailnetPeer> availableDesktops(const std::vector<TailnetPeer>& peers) {
+    return mergeOffline(sweepDesktops(peers), peers);
 }
 bool reverseActive(const std::string& dns,bool switchDirection) {
     auto result=request(dns,L"/api/control-state",switchDirection);

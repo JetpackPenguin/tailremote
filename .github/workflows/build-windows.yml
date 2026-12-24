@@ -119,6 +119,8 @@ jobs:
         shell: pwsh
         run: |
           ./windows/release.ps1 -Architecture x64 -Version "${{ steps.meta.outputs.version }}" -Cache "${{ steps.meta.outputs.cache }}" -SkipBuild
+          python windows/tests/verify_packaged_release.py "dist/TailRemote-${{ steps.meta.outputs.version }}-windows-x64-setup.exe" "dist/TailRemote-${{ steps.meta.outputs.version }}-windows-x64.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaged release verification failed' }
 
       - name: Upload unsigned Windows x64 binaries
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

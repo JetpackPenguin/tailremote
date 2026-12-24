@@ -220,7 +220,6 @@ def portable_zip(bundle, dst):
             entries.append(zi)
         offset = out.tell()
         for zi in entries:
-            name = zi.filename.encode('utf-8')
             dt = zi.date_time
             date = (dt[0] - 1980) << 9 | dt[1] << 5 | dt[2]
             time = dt[3] << 11 | dt[4] << 5 | dt[5] // 2

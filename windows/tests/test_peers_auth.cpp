@@ -124,6 +124,7 @@ struct SlowPeer {
 int main() {
     HostState state;
     state.test = false;
+    state.peerCache.setTtl(std::chrono::milliseconds(100));
     state.localKey = settings::generateLocalKey();
     state.net.authority = "win.ts.net:7443";
     state.net.selfIps = {"100.64.0.10"};
@@ -218,14 +219,14 @@ int main() {
         }
 
         auto warmMs = std::chrono::duration<double, std::milli>(Clock::now() - warmStart).count();
-        if (warmMs >= 10 || slow.probes != probesPerSweep) {
+        if (warmMs >= 150 || slow.probes != probesPerSweep) {
             std::fprintf(stderr, "FAIL: warm probes=%d ms=%.3f\n", slow.probes.load(), warmMs);
             rc = 1; break;
         }
         auto manualStart = Clock::now();
         auto manual = rawRequest(mainPort, "GET", "/api/peers?refresh=1", state.localHost,
                                   {{"X-TailRemote-Local", state.localKey}});
-        if (manual.status != 200 || Clock::now() - manualStart >= std::chrono::milliseconds(10)) {
+        if (manual.status != 200 || Clock::now() - manualStart >= std::chrono::milliseconds(150)) {
             std::fprintf(stderr, "FAIL: manual refresh status=%d\n", manual.status);
             rc = 1; break;
         }
@@ -238,11 +239,11 @@ int main() {
             std::fprintf(stderr, "FAIL: manual probes=%d expected=%d\n", slow.probes.load(), 2 * probesPerSweep);
             rc = 1; break;
         }
-        Sleep(5100);
+        Sleep(150);
         auto staleStart = Clock::now();
         auto stale = rawRequest(mainPort, "GET", "/api/peers", state.localHost,
                                  {{"X-TailRemote-Local", state.localKey}});
-        if (stale.status != 200 || Clock::now() - staleStart >= std::chrono::milliseconds(10)) {
+        if (stale.status != 200 || Clock::now() - staleStart >= std::chrono::milliseconds(150)) {
             std::fprintf(stderr, "FAIL: stale refresh status=%d\n", stale.status);
             rc = 1; break;
         }

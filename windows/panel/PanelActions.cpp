@@ -344,29 +344,12 @@ void beginDiscovery(bool background) {
     if (background && model.url.empty() && model.directEnabled)
         return;
     discovering = true;
-    const bool progressive = peers.empty();
     auto owner = window;
-    std::thread([owner, progressive, background] {
-        size_t seen = 0;
-        for (int iter = 0; iter < 32; ++iter) {
-            if (!IsWindow(owner)) return;
-            auto res = discover(progressive, seen, !background && iter == 0);
-            if (!res) {
-                auto payload = std::make_unique<std::optional<std::vector<Peer>>>(std::nullopt);
-                if (PostMessageW(owner, discovered, 1, (LPARAM)payload.get()))
-                    payload.release();
-                return;
-            }
-            const bool done = !progressive || res->complete;
-            seen = res->peers.size();
-            auto payload = std::make_unique<std::optional<std::vector<Peer>>>(std::move(res->peers));
-            if (PostMessageW(owner, discovered, done ? 1 : 0, (LPARAM)payload.get()))
-                payload.release();
-            if (done) return;
-        }
-        auto fallback = std::make_unique<std::optional<std::vector<Peer>>>(std::nullopt);
-        if (PostMessageW(owner, discovered, 1, (LPARAM)fallback.get()))
-            fallback.release();
+    std::thread([owner, background] {
+        if (!IsWindow(owner)) return;
+        auto payload = std::make_unique<std::optional<std::vector<Peer>>>(discover(!background));
+        if (PostMessageW(owner, discovered, 1, (LPARAM)payload.get()))
+            payload.release();
     }).detach();
 }
 

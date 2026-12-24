@@ -316,13 +316,12 @@ struct TailnetResult {
     bool ok() const { return errKind == TailnetErrKind::None; }
 };
 TailnetResult readTailnet();
-std::vector<TailnetPeer> availableDesktops(
-    const std::vector<TailnetPeer>& peers,
-    std::function<void(const std::vector<TailnetPeer>&)> onPartial = nullptr);
+std::vector<TailnetPeer> availableDesktops(const std::vector<TailnetPeer>& peers);
 class PeerCache {
 public:
-    PeerCache();
+    explicit PeerCache(std::chrono::milliseconds ttl = std::chrono::seconds(5));
     ~PeerCache();
+    void setTtl(std::chrono::milliseconds ttl);
     std::vector<TailnetPeer> get(const std::vector<TailnetPeer>& nodes, bool refresh = false);
     std::vector<TailnetPeer> getFresh(const std::vector<TailnetPeer>& nodes);
 private:
@@ -330,6 +329,7 @@ private:
     void run();
     std::mutex mu_;
     std::condition_variable cv_;
+    std::chrono::milliseconds ttl_;
     std::atomic_bool stopping_{false};
     bool requested_ = false, ready_ = false;
     std::chrono::steady_clock::time_point refreshed_{};
