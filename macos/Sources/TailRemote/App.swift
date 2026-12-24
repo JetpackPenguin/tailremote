@@ -81,8 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Self.installMainMenu(on: NSApp)
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         let uiTestMode = UITestHarness.isEnabled(CommandLine.arguments)
+        let serverPort: UInt16 = uiTestMode ? 0 : TSAccess.localPort
+        let localKeyURL: URL? = uiTestMode ? nil : LocalKeyStore.defaultURL
         #else
-        let uiTestMode = false
+        let serverPort: UInt16 = TSAccess.localPort
+        let localKeyURL: URL? = LocalKeyStore.defaultURL
         #endif
         let headlessLaunch = CommandLine.arguments.contains("--headless")
         let loginLaunch = headlessLaunch || NSAppleEventManager.shared().currentAppleEvent?
@@ -98,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let transfer = host.transfer
         server = HostHTTPServer(
             webRoot: resources,
-            port: uiTestMode ? 0 : TSAccess.localPort,
+            port: serverPort,
             handler: { [host] request in
                 await host.handle(request)
             },
@@ -120,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
+            localKeyURL: localKeyURL
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }
@@ -144,12 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             let status = await PlatformStatusCache.shared.snapshot()
             if !loginLaunch { self.showMainWindow(refreshPeers: false, initialStatus: status) }
+            #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
             if uiTestMode { return }
-            if let registration = LoginItemService.configureIfNeeded() {
-                Task { @MainActor [weak self] in
-                    await registration.value
-                    self?.mainWindow?.model.refreshLocal()
-                }
+            #endif
+            LoginItemService.configureIfNeeded { [weak self] in
+                self?.mainWindow?.model.refreshLocal()
             }
         }
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
@@ -244,13 +246,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
-        let uiTestMode = UITestHarness.isEnabled(CommandLine.arguments)
-        #else
-        let uiTestMode = false
-        #endif
-        if !uiTestMode, let server {
+        if !UITestHarness.isEnabled(CommandLine.arguments), let server {
             LocalKeyStore.remove(at: LocalKeyStore.defaultURL, matching: server.localKey)
         }
+        #else
+        if let server {
+            LocalKeyStore.remove(at: LocalKeyStore.defaultURL, matching: server.localKey)
+        }
+        #endif
         tailnetRecovery.stop()
         menuDiscoveryGen &+= 1
         pathMonitor?.cancel()

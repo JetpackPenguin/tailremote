@@ -68,12 +68,16 @@ enum PeerDiscovery {
         }.resume()
     }
 
+    private static func isDesktopOS(_ os: String) -> Bool {
+        os == "macOS" || os == "windows" || os == "linux"
+    }
+
     static func checkControlDirection(
         _ viewer: TSAccess.Node,
         switchDirection: Bool,
         completion: @escaping @Sendable (Error?) -> Void
     ) {
-        guard ["macOS", "windows", "linux"].contains(viewer.OS), let url = viewer.url else {
+        guard isDesktopOS(viewer.OS), let url = viewer.url else {
             completion(nil)
             return
         }
@@ -341,22 +345,29 @@ enum PeerDiscovery {
         let completion: @Sendable (Result<[DesktopPeer], Error>) -> Void
     }
 
-    private struct SweepResult {
-        let peers: [DesktopPeer]
-        let nodes: [TSAccess.Node]
-        let cachedWOL: [String: CachedPeerWOL]
-
-        func merged(recent: [String: String], nodes: [TSAccess.Node]?, complete: Bool) -> [DesktopPeer] {
-            let live = peers.filter(\.available)
-            let liveIDs = Set(live.map(\.id))
-            let resolvedIDs = Set(peers.map(\.id))
-            let offline = (nodes ?? self.nodes).compactMap { node -> DesktopPeer? in
-                guard !liveIDs.contains(node.ID), ["macOS", "windows", "linux"].contains(node.OS) else { return nil }
-                guard complete || !node.Online || resolvedIDs.contains(node.ID) else { return nil }
-                return offlinePeer(node: node, cached: cachedWOL[node.ID], recent: recent)
+    private static func mergePeers(
+        probed: [DesktopPeer],
+        nodes: [TSAccess.Node],
+        cachedWOL: [String: CachedPeerWOL],
+        recent: [String: String],
+        complete: Bool
+    ) -> [DesktopPeer] {
+        var live: [DesktopPeer] = []
+        var liveIDs: Set<String> = []
+        var resolvedIDs: Set<String> = []
+        for peer in probed {
+            resolvedIDs.insert(peer.id)
+            if peer.available {
+                live.append(peer)
+                liveIDs.insert(peer.id)
             }
-            return sortedPeers(live + offline)
         }
+        let offline = nodes.compactMap { node -> DesktopPeer? in
+            guard !liveIDs.contains(node.ID), isDesktopOS(node.OS) else { return nil }
+            guard complete || !node.Online || resolvedIDs.contains(node.ID) else { return nil }
+            return offlinePeer(node: node, cached: cachedWOL[node.ID], recent: recent)
+        }
+        return sortedPeers(live + offline)
     }
 
     private static let snapshotQueue = DispatchQueue(label: "TailRemote.peer-snapshot")
@@ -375,15 +386,26 @@ enum PeerDiscovery {
             state.observers.append(Observer(recent: recent, nodes: nodes, partial: onPartial, completion: completion))
             snapshots[wolCacheURL] = state
             guard !running else { return }
-            sweep(nodes: nodes, wolCacheURL: wolCacheURL, onPartial: { result in
+            sweep(nodes: nodes, wolCacheURL: wolCacheURL, onPartial: { partial, desktopNodes, cachedWOL in
                 snapshotQueue.async {
                     guard var state = snapshots[wolCacheURL] else { return }
-                    let partial = result.peers
-                    let ids = Set(partial.map(\.id))
-                    state.peers = sortedPeers(partial + (state.peers ?? []).filter { !ids.contains($0.id) })
+                    var mergedSnapshot = partial
+                    if let existing = state.peers, !existing.isEmpty {
+                        for peer in existing where !partial.contains(where: { $0.id == peer.id }) {
+                            mergedSnapshot.append(peer)
+                        }
+                    }
+                    state.peers = sortedPeers(mergedSnapshot)
                     snapshots[wolCacheURL] = state
                     for observer in state.observers {
-                        observer.partial?(result.merged(recent: observer.recent, nodes: observer.nodes, complete: false))
+                        guard let notify = observer.partial else { continue }
+                        notify(mergePeers(
+                            probed: partial,
+                            nodes: observer.nodes ?? desktopNodes,
+                            cachedWOL: cachedWOL,
+                            recent: observer.recent,
+                            complete: false
+                        ))
                     }
                 }
             }) { result in
@@ -391,13 +413,21 @@ enum PeerDiscovery {
                     guard var state = snapshots[wolCacheURL] else { return }
                     let observers = state.observers
                     state.observers = []
-                    if case .success(let sweep) = result {
-                        state.peers = sweep.peers
+                    if case .success(let (peers, _, _)) = result {
+                        state.peers = peers
                         state.refreshed = Date()
                     }
                     snapshots[wolCacheURL] = state
                     for observer in observers {
-                        observer.completion(result.map { $0.merged(recent: observer.recent, nodes: observer.nodes, complete: true) })
+                        observer.completion(result.map { peers, desktopNodes, cachedWOL in
+                            mergePeers(
+                                probed: peers,
+                                nodes: observer.nodes ?? desktopNodes,
+                                cachedWOL: cachedWOL,
+                                recent: observer.recent,
+                                complete: true
+                            )
+                        })
                     }
                 }
             }
@@ -407,8 +437,8 @@ enum PeerDiscovery {
     private static func sweep(
         nodes prefetchedNodes: [TSAccess.Node]? = nil,
         wolCacheURL: URL = SettingsStore.defaultURL,
-        onPartial: (@Sendable (SweepResult) -> Void)? = nil,
-        completion: @escaping @Sendable (Result<SweepResult, Error>) -> Void
+        onPartial: (@Sendable ([DesktopPeer], [TSAccess.Node], [String: CachedPeerWOL]) -> Void)? = nil,
+        completion: @escaping @Sendable (Result<([DesktopPeer], [TSAccess.Node], [String: CachedPeerWOL]), Error>) -> Void
     ) {
         DispatchQueue.global(qos: .utility).async {
             let nodes: [TSAccess.Node]
@@ -422,7 +452,7 @@ enum PeerDiscovery {
                     return
                 }
             }
-            let desktopNodes = nodes.filter { ["macOS", "windows", "linux"].contains($0.OS) }
+            let desktopNodes = nodes.filter { isDesktopOS($0.OS) }
             let cachedWOL = WakeOnLAN.loadCachedPeers(from: wolCacheURL)
             final class Collector: @unchecked Sendable {
                 let lock = NSLock()
@@ -435,7 +465,7 @@ enum PeerDiscovery {
                 guard let peer else { return }
                 collector.lock.withLock {
                     collector.peers.append(peer)
-                    onPartial?(SweepResult(peers: sortedPeers(collector.peers), nodes: desktopNodes, cachedWOL: cachedWOL))
+                    onPartial?(collector.peers, desktopNodes, cachedWOL)
                 }
             }
 
@@ -467,7 +497,7 @@ enum PeerDiscovery {
             group.notify(queue: DispatchQueue.global(qos: .utility)) {
                 let probed = collector.lock.withLock { collector.peers }
                 let peers = finalizeDiscoveredPeers(probed: probed, wolCacheURL: wolCacheURL)
-                completion(.success(SweepResult(peers: peers, nodes: desktopNodes, cachedWOL: cachedWOL)))
+                completion(.success((peers, desktopNodes, cachedWOL)))
             }
         }
     }

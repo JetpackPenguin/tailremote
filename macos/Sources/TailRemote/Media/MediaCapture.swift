@@ -316,8 +316,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         config.queueDepth = 6
         config.showsCursor = showCursor
         let width = config.width, height = config.height
+        let transport = self.transport
         DispatchQueue.global(qos: .userInteractive).async {
-            self.transport.prepareVideoEncoder(width: width, height: height, color: color, generation: generation)
+            transport.prepareVideoEncoder(width: width, height: height, color: color, generation: generation)
         }
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         let streamID = ObjectIdentifier(stream)

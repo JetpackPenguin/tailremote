@@ -254,99 +254,20 @@ extension MediaEngine {
         return seed != 0 ? seed : nil
     }
 
-    @MainActor
-    struct CursorShapeCache {
-        private struct SeedEntry {
-            let seed: Int32
-            let shape: String
-        }
-
-        private struct IdentityEntry {
-            weak var cursor: NSCursor?
-            weak var image: NSImage?
-            let hotSpot: NSPoint
-            let imageSize: NSSize
-            let representationIDs: [ObjectIdentifier]
-            let shape: String
-
-            func matches(_ candidate: NSCursor) -> Bool {
-                guard let cursor, cursor === candidate,
-                      let image, image === candidate.image,
-                      hotSpot == candidate.hotSpot,
-                      imageSize == candidate.image.size else {
-                    return false
-                }
-                let reps = candidate.image.representations
-                guard reps.count == representationIDs.count else { return false }
-                for index in reps.indices where ObjectIdentifier(reps[index]) != representationIDs[index] {
-                    return false
-                }
-                return true
-            }
-        }
-
-        private var seedEntry: SeedEntry?
-        private var identityEntry: IdentityEntry?
-
-        mutating func reset() {
-            seedEntry = nil
-            identityEntry = nil
-        }
-
-        mutating func currentShape(
-            seedProvider: () -> Int32?,
-            cursorProvider: () -> NSCursor?,
-            shapeResolver: (NSCursor) -> String
-        ) -> String {
-            if let seed = seedProvider(), seed != 0 {
-                if let entry = seedEntry, entry.seed == seed {
-                    return entry.shape
-                }
-                guard let current = cursorProvider() else {
-                    seedEntry = nil
-                    identityEntry = nil
-                    return "default"
-                }
-                let shape: String
-                if let identity = identityEntry, identity.matches(current) {
-                    shape = identity.shape
-                } else {
-                    shape = shapeResolver(current)
-                    identityEntry = Self.makeIdentityEntry(for: current, shape: shape)
-                }
-                seedEntry = SeedEntry(seed: seed, shape: shape)
-                return shape
-            }
-
-            seedEntry = nil
-            guard let current = cursorProvider() else {
-                identityEntry = nil
-                return "default"
-            }
-            if let identity = identityEntry, identity.matches(current) {
-                return identity.shape
-            }
-            let shape = shapeResolver(current)
-            identityEntry = Self.makeIdentityEntry(for: current, shape: shape)
-            return shape
-        }
-
-        private static func makeIdentityEntry(for cursor: NSCursor, shape: String) -> IdentityEntry {
-            IdentityEntry(
-                cursor: cursor,
-                image: cursor.image,
-                hotSpot: cursor.hotSpot,
-                imageSize: cursor.image.size,
-                representationIDs: cursor.image.representations.map(ObjectIdentifier.init),
-                shape: shape
-            )
-        }
-    }
-
-    private static var systemCursorCache = CursorShapeCache()
+    private static var cachedCursorSeed: Int32 = 0
+    private static var cachedCursorSeedShape = "default"
+    private static weak var cachedCursor: NSCursor?
+    private static weak var cachedCursorImage: NSImage?
+    private static var cachedCursorHotSpot: NSPoint = .zero
+    private static var cachedCursorImageSize: NSSize = .zero
+    private static var cachedCursorRepIDs: [ObjectIdentifier] = []
+    private static var cachedCursorIdentityShape = "default"
 
     static func resetCursorShapeCache() {
-        systemCursorCache.reset()
+        cachedCursorSeed = 0
+        cachedCursor = nil
+        cachedCursorImage = nil
+        cachedCursorRepIDs.removeAll(keepingCapacity: false)
     }
 
     static func cursorShape(for cursor: NSCursor) -> String {
@@ -354,11 +275,46 @@ extension MediaEngine {
         return knownCursorShapes[fingerprint] ?? "default"
     }
 
+    private static func matchesCachedCursor(_ candidate: NSCursor) -> Bool {
+        guard let cursor = cachedCursor, cursor === candidate,
+              let image = cachedCursorImage, image === candidate.image,
+              cachedCursorHotSpot == candidate.hotSpot,
+              cachedCursorImageSize == candidate.image.size else {
+            return false
+        }
+        let reps = candidate.image.representations
+        guard reps.count == cachedCursorRepIDs.count else { return false }
+        for index in reps.indices where ObjectIdentifier(reps[index]) != cachedCursorRepIDs[index] {
+            return false
+        }
+        return true
+    }
+
     static func currentCursorShape() -> String {
-        systemCursorCache.currentShape(
-            seedProvider: { currentSystemCursorSeed() },
-            cursorProvider: { NSCursor.currentSystem },
-            shapeResolver: { cursorShape(for: $0) }
-        )
+        let seed = currentSystemCursorSeed() ?? 0
+        if seed != 0 && cachedCursorSeed == seed {
+            return cachedCursorSeedShape
+        }
+        guard let current = NSCursor.currentSystem else {
+            resetCursorShapeCache()
+            return "default"
+        }
+        let shape: String
+        if matchesCachedCursor(current) {
+            shape = cachedCursorIdentityShape
+        } else {
+            shape = cursorShape(for: current)
+            cachedCursor = current
+            cachedCursorImage = current.image
+            cachedCursorHotSpot = current.hotSpot
+            cachedCursorImageSize = current.image.size
+            cachedCursorRepIDs = current.image.representations.map(ObjectIdentifier.init)
+            cachedCursorIdentityShape = shape
+        }
+        cachedCursorSeed = seed
+        if seed != 0 {
+            cachedCursorSeedShape = shape
+        }
+        return shape
     }
 }

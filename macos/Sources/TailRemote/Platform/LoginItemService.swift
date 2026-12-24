@@ -5,15 +5,26 @@ import ServiceManagement
 enum LoginItemService {
     private static var pending: Task<Void, Error>?
 
-    static func configureIfNeeded() -> Task<Void, Never>? {
-        guard !UserDefaults.standard.bool(forKey: "ConfiguredLoginItem") else { return nil }
-        let registration = enqueue(enabled: true)
-        return Task {
+    static func configureIfNeeded(onComplete: @escaping @MainActor () -> Void) {
+        guard !UserDefaults.standard.bool(forKey: "ConfiguredLoginItem") else { return }
+        let previous = pending
+        pending = Task<Void, Error>.detached(priority: .utility) {
+            _ = await previous?.result
+            let service = SMAppService.mainApp
+            var registered = false
             do {
-                try await registration.value
-                UserDefaults.standard.set(true, forKey: "ConfiguredLoginItem")
+                if service.status != .enabled && service.status != .requiresApproval {
+                    try service.register()
+                }
+                registered = true
             } catch {
                 NSLog("TailRemote login item: %@", error.localizedDescription)
+            }
+            let didRegister = registered
+            PlatformStatusCache.shared.invalidate()
+            await MainActor.run {
+                if didRegister { UserDefaults.standard.set(true, forKey: "ConfiguredLoginItem") }
+                onComplete()
             }
         }
     }

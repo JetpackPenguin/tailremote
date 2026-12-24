@@ -6,7 +6,8 @@ final class AppUpdater {
     static let shared = AppUpdater()
     static let didChangeNotification = Notification.Name("TailRemoteAppUpdaterDidChange")
 
-    static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    nonisolated static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    private static let appBundleRequiredMessage = "Automatic updates are only available when running from TailRemote.app."
 
     enum State: Equatable {
         case idle
@@ -94,7 +95,7 @@ final class AppUpdater {
     private func requireInstalledApp() throws -> InstalledAppBundle {
         guard let installed = resolveInstalledApp() else {
             throw NSError(domain: "TailRemoteUpdater", code: 10, userInfo: [
-                NSLocalizedDescriptionKey: "Automatic updates are only available when running from TailRemote.app."
+                NSLocalizedDescriptionKey: Self.appBundleRequiredMessage
             ])
         }
         return installed
@@ -144,7 +145,7 @@ final class AppUpdater {
         }
         guard let installed = resolveInstalledApp() else {
             if manual {
-                let message = "Automatic updates are only available when running from TailRemote.app."
+                let message = Self.appBundleRequiredMessage
                 state = .idle
                 if showAlerts {
                     showErrorAlert(
@@ -215,7 +216,7 @@ final class AppUpdater {
 
                 self.lastAvailableRelease = release
                 self.state = .available(release)
-                if manual && showAlerts { self.presentAvailableUpdate(release) }
+                if manual && showAlerts { self.showAvailableUpdate(release) }
                 completion?(nil)
             case .failure(let error):
                 checkError = error.localizedDescription
@@ -281,7 +282,7 @@ final class AppUpdater {
 
     func retryInstall() {
         guard resolveInstalledApp() != nil else {
-            state = .error("Automatic updates are only available when running from TailRemote.app.")
+            state = .error(Self.appBundleRequiredMessage)
             return
         }
         prepareAvailableUpdate(install: true, minInterval: 0)
@@ -339,14 +340,13 @@ final class AppUpdater {
                 }
             },
             completion: { [weak self] result in
-                guard let self else {
-                    if case .success(let zipURL) = result { try? FileManager.default.removeItem(at: zipURL) }
-                    return
+                var keepZip = false
+                defer {
+                    if !keepZip, case .success(let zipURL) = result {
+                        try? FileManager.default.removeItem(at: zipURL)
+                    }
                 }
-                guard self.operationID == opID else {
-                    if case .success(let zipURL) = result { try? FileManager.default.removeItem(at: zipURL) }
-                    return
-                }
+                guard let self, self.operationID == opID else { return }
                 self.activeCancel = nil
                 switch result {
                 case .failure(let error):
@@ -357,6 +357,7 @@ final class AppUpdater {
                         NSLog("TailRemote update install failed: %@", error.localizedDescription)
                     }
                 case .success(let zipURL):
+                    keepZip = true
                     self.state = .verifying
                     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let stagedResult = Result {
@@ -364,23 +365,18 @@ final class AppUpdater {
                         }
                         try? FileManager.default.removeItem(at: zipURL)
                         DispatchQueue.main.async {
-                            guard let self else {
-                                if case .success(let staged) = stagedResult { try? FileManager.default.removeItem(at: staged.stageDir) }
-                                return
+                            var helperLaunched = false
+                            defer {
+                                if !helperLaunched, case .success(let staged) = stagedResult {
+                                    try? FileManager.default.removeItem(at: staged.stageDir)
+                                }
                             }
-                            guard self.operationID == opID else {
-                                if case .success(let staged) = stagedResult { try? FileManager.default.removeItem(at: staged.stageDir) }
-                                return
-                            }
+                            guard let self, self.operationID == opID else { return }
                             switch stagedResult {
                             case .failure(let error):
                                 self.state = .error(error.localizedDescription)
                                 NSLog("TailRemote update install failed: %@", error.localizedDescription)
                             case .success(let staged):
-                                var helperLaunched = false
-                                defer {
-                                    if !helperLaunched { try? FileManager.default.removeItem(at: staged.stageDir) }
-                                }
                                 do {
                                     let liveTarget = try self.requireInstalledApp()
                                     guard liveTarget.bundleURL == target.bundleURL else {

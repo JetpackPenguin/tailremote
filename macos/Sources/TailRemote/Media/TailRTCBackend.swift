@@ -44,7 +44,7 @@ final class TailRTCCallbackBox: @unchecked Sendable {
     }
 }
 
-final class TailRTCSession {
+final class TailRTCSession: @unchecked Sendable {
     let useSystemAudioCapture: Bool
     @MainActor var hasAudio: Bool = false
 
