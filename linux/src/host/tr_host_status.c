@@ -301,11 +301,12 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
     tr_update_info_t upd;
     bool already_launched = false;
     bool launching = false;
+    bool supported = (tr_update_platform_key() != NULL);
 
     pthread_mutex_lock(&host->mu);
     uint64_t now = tr_host_now_ms();
     upd = host->update;
-    if (upd.available && upd.latest[0]) {
+    if (upd.available && upd.latest[0] && supported) {
         if (host->update_launching ||
             (host->update_launch_ms > 0 &&
              (now < host->update_launch_ms ||
@@ -322,6 +323,13 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
 
     if (!upd.available || !upd.latest[0]) {
         tailhttp_send_error(conn, 409, "No update available.", NULL, false);
+        return;
+    }
+    if (!supported) {
+        tailhttp_send_error(
+            conn, 409,
+            "Automatic updates are not available on this system. Download the latest release from GitHub.",
+            NULL, false);
         return;
     }
 

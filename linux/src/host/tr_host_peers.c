@@ -4,6 +4,7 @@
 #include "wol/tr_wol.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +72,7 @@ typedef struct {
     uint64_t refreshed;
     size_t count;
     tr_host_peer_row_t rows[TR_DISCOVERY_MAX_PEERS];
+    tr_host_peer_row_t scratch[TR_DISCOVERY_MAX_PEERS];
 } peer_cache_t;
 
 static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const atomic_bool *stop) {
@@ -203,7 +205,6 @@ static size_t sweep(tr_host_peer_row_t *rows, const tr_ts_status_t *ts, const at
 
 static void *refresh_peers(void *arg) {
     peer_cache_t *cache = arg;
-    tr_host_peer_row_t rows[TR_DISCOVERY_MAX_PEERS];
     pthread_mutex_lock(&cache->mu);
     while (!atomic_load(&cache->stop)) {
         while (!cache->requested && !atomic_load(&cache->stop))
@@ -214,10 +215,10 @@ static void *refresh_peers(void *arg) {
         pthread_mutex_lock(&cache->host->mu);
         bool copied = tr_ts_status_copy(&ts, &cache->host->ts);
         pthread_mutex_unlock(&cache->host->mu);
-        size_t count = copied ? sweep(rows, &ts, &cache->stop) : 0;
+        size_t count = copied ? sweep(cache->scratch, &ts, &cache->stop) : 0;
         tr_ts_status_free(&ts);
         pthread_mutex_lock(&cache->mu);
-        memcpy(cache->rows, rows, count * sizeof(rows[0]));
+        memcpy(cache->rows, cache->scratch, count * sizeof(cache->rows[0]));
         cache->count = count;
         cache->refreshed = tr_host_now_ms();
         cache->ready = true;
@@ -273,7 +274,20 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
             pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
             pthread_cond_init(&cache->cv, &attr);
             pthread_condattr_destroy(&attr);
-            if (pthread_create(&cache->worker, NULL, refresh_peers, cache) != 0) {
+            pthread_attr_t th_attr;
+            pthread_attr_init(&th_attr);
+            size_t stack_sz = 0;
+            size_t min_stack = 512 * 1024;
+#ifdef PTHREAD_STACK_MIN
+            long pmin = PTHREAD_STACK_MIN;
+            if (pmin > 0 && (size_t)pmin > min_stack) min_stack = (size_t)pmin;
+#endif
+            if (pthread_attr_getstacksize(&th_attr, &stack_sz) == 0 && stack_sz < min_stack) {
+                (void)pthread_attr_setstacksize(&th_attr, min_stack);
+            }
+            int rc = pthread_create(&cache->worker, &th_attr, refresh_peers, cache);
+            pthread_attr_destroy(&th_attr);
+            if (rc != 0) {
                 pthread_cond_destroy(&cache->cv);
                 pthread_mutex_destroy(&cache->mu);
                 free(cache);
@@ -290,7 +304,12 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     }
     char refresh[8] = {0};
     if (req) tailhttp_query_param(req, "refresh", refresh, sizeof(refresh));
-    tr_host_peer_row_t rows[TR_DISCOVERY_MAX_PEERS];
+    tr_host_peer_row_t *rows = calloc(TR_DISCOVERY_MAX_PEERS, sizeof(*rows));
+    if (!rows) {
+        tr_ts_status_free(&ts);
+        tailhttp_send_error(conn, 500, "Out of memory", NULL, false);
+        return;
+    }
     pthread_mutex_lock(&cache->mu);
     if (!atomic_load(&cache->stop) && !cache->requested &&
         (!cache->ready || tr_host_now_ms() - cache->refreshed >= 5000 ||
@@ -394,6 +413,7 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
 
     size_t jlen = 0;
     char *json = tr_jb_take(&jb, &jlen);
+    free(rows);
     if (!json) {
         tailhttp_send_error(conn, 500, "Failed to encode peers.", NULL, false);
         return;

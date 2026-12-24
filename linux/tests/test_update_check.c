@@ -116,7 +116,7 @@ static void test_manifest_parsing(void) {
         "}";
     CHECK(tr_update_parse_manifest(full_json, strlen(full_json), "2.1.0", &info));
     CHECK(info.available == true);
-    CHECK(info.pkg_url[0] != '\0');
+    CHECK((tr_update_platform_key() != NULL) ? (info.pkg_url[0] != '\0') : (info.pkg_url[0] == '\0'));
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-arch-x86_64", &info));
     CHECK(info.available == true);
@@ -261,13 +261,17 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.4.0/tailremote_2.4.0_arm64.deb'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
-    /* Default platform key is valid and formats a command */
+    /* Default platform key is either a supported key or NULL on unsupported distros */
     const char *plat = tr_update_platform_key();
-    CHECK(strcmp(plat, "linux-arch-x86_64") == 0 ||
-          strcmp(plat, "linux-deb-amd64") == 0 ||
-          strcmp(plat, "linux-deb-arm64") == 0);
-    CHECK(tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
-    CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    if (plat) {
+        CHECK(strcmp(plat, "linux-arch-x86_64") == 0 ||
+              strcmp(plat, "linux-deb-amd64") == 0 ||
+              strcmp(plat, "linux-deb-arm64") == 0);
+        CHECK(tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
+        CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
+    } else {
+        CHECK(!tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
+    }
 
     /* Invalid version fails */
     CHECK(!tr_update_format_command("2.2.0;id", NULL, NULL, cmd, sizeof(cmd)));
@@ -419,8 +423,12 @@ static void test_advancing_manifest_refresh(void) {
     CHECK(tr_update_refresh_if_stale("2.3.0", NULL, &cached, &checked, 363000, 60000));
     CHECK(strcmp(cached.latest, "2.4.0") == 0);
     char command[1024];
-    CHECK(tr_update_format_command(cached.latest, cached.pkg_url, cached.sha256, command, sizeof(command)));
-    CHECK(strstr(command, "2.4.0") && !strstr(command, "2.3.1"));
+    if (tr_update_platform_key()) {
+        CHECK(tr_update_format_command(cached.latest, cached.pkg_url, cached.sha256, command, sizeof(command)));
+        CHECK(strstr(command, "2.4.0") && !strstr(command, "2.3.1"));
+    } else {
+        CHECK(!tr_update_format_command(cached.latest, cached.pkg_url, cached.sha256, command, sizeof(command)));
+    }
     atomic_store(&ctx.stop, true);
     CHECK(pthread_join(thread, NULL) == 0);
     close(ctx.srv_fd);
@@ -638,6 +646,15 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", "TEST12", NULL,
                    resp, sizeof(resp), &body) == 403);
 
+    /* Unsupported distro rejects /api/update/install with 409 without spawning a terminal */
+    if (!tr_update_platform_key()) {
+        CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
+                       resp, sizeof(resp), &body) == 409);
+        CHECK(access(marker_path, F_OK) != 0);
+        cleanup_http_contract();
+        return;
+    }
+
     /* Terminal work is queued without blocking the HTTP handler. */
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
@@ -721,60 +738,13 @@ static void test_http_update_contract(const char *host_bin) {
     cleanup_http_contract();
 }
 
-static void test_terminal_launch_fallthrough(void) {
-    char tmpdir[] = "/tmp/tr-update-term-XXXXXX";
-    CHECK(mkdtemp(tmpdir) != NULL);
-
-    char xdg_path[256];
-    char ghostty_path[256];
-    char foot_path[256];
-    char marker_path[256];
-    snprintf(xdg_path, sizeof(xdg_path), "%s/xdg-terminal-exec", tmpdir);
-    snprintf(ghostty_path, sizeof(ghostty_path), "%s/ghostty", tmpdir);
-    snprintf(foot_path, sizeof(foot_path), "%s/foot", tmpdir);
-    snprintf(marker_path, sizeof(marker_path), "%s/launched", tmpdir);
-
-    write_exec_script(xdg_path, "#!/bin/sh\nexit 1\n");
-    write_exec_script(ghostty_path, "#!/bin/sh\nexit 1\n");
-
-    const char *orig_path = getenv("PATH");
-    char *saved_path = orig_path ? strdup(orig_path) : NULL;
-    CHECK(setenv("PATH", tmpdir, 1) == 0);
-
-    CHECK(!tr_update_launch_terminal("2.2.0", NULL, NULL));
-
-    char foot_script[384];
-    snprintf(foot_script, sizeof(foot_script), "#!/bin/sh\n: > '%s'\nexit 0\n", marker_path);
-    write_exec_script(foot_path, foot_script);
-    CHECK(tr_update_launch_terminal("2.2.0", NULL, NULL));
-    bool launched = false;
-    for (int i = 0; i < 100; ++i) {
-        if (access(marker_path, F_OK) == 0) {
-            launched = true;
-            break;
-        }
-        nap_ms(10);
-    }
-    CHECK(launched);
-
-    if (saved_path) {
-        CHECK(setenv("PATH", saved_path, 1) == 0);
-        free(saved_path);
-    } else {
-        unsetenv("PATH");
-    }
-    (void)unlink(marker_path);
-    (void)unlink(foot_path);
-    (void)unlink(ghostty_path);
-    (void)unlink(xdg_path);
-    (void)rmdir(tmpdir);
-}
+extern int test_update_platform_contracts(void);
 
 int main(int argc, char **argv) {
     test_semver_comparisons();
     test_manifest_parsing();
     test_command_formatting();
-    test_terminal_launch_fallthrough();
+    g_checks += test_update_platform_contracts();
     test_fetch_cancellation();
     test_advancing_manifest_refresh();
     if (argc > 1 && argv[1][0]) {

@@ -519,6 +519,7 @@ void tr_panel_poll_update_result(tr_wl_panel_t *p) {
         p->state.update_available = p->update_result.available;
         snprintf(p->state.update_latest, sizeof(p->state.update_latest), "%s", p->update_result.latest);
         snprintf(p->state.update_notes, sizeof(p->state.update_notes), "%s", p->update_result.notes);
+        snprintf(p->state.update_release_url, sizeof(p->state.update_release_url), "%s", p->update_result.release_url);
         snprintf(p->state.update_pkg_url, sizeof(p->state.update_pkg_url), "%s", p->update_result.pkg_url);
         snprintf(p->state.update_sha256, sizeof(p->state.update_sha256), "%s", p->update_result.sha256);
         if (p->update_show_sheet) p->state.update_sheet_open = p->state.update_available;
@@ -562,6 +563,7 @@ static void action_run_update(tr_wl_panel_t *p, bool show_sheet) {
     job->show_sheet = show_sheet;
     snprintf(job->info.latest, sizeof(job->info.latest), "%s", p->state.update_latest);
     snprintf(job->info.notes, sizeof(job->info.notes), "%s", p->state.update_notes);
+    snprintf(job->info.release_url, sizeof(job->info.release_url), "%s", p->state.update_release_url);
     snprintf(job->info.pkg_url, sizeof(job->info.pkg_url), "%s", p->state.update_pkg_url);
     snprintf(job->info.sha256, sizeof(job->info.sha256), "%s", p->state.update_sha256);
 
