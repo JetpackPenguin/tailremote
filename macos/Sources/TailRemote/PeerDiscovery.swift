@@ -539,13 +539,14 @@ enum PeerDiscovery {
 
     static func discoverJSONPayload(
         nodes: [TSAccess.Node],
-        wolCacheURL: URL = SettingsStore.defaultURL
+        wolCacheURL: URL = SettingsStore.defaultURL,
+        forceRefresh: Bool = false
     ) async throws -> [[String: Any]] {
         guard !nodes.isEmpty else { return [] }
         let peers: [DesktopPeer] = try await withCheckedThrowingContinuation { cont in
             snapshotQueue.async {
                 let state = snapshots[wolCacheURL]
-                if let state, let peers = state.peers {
+                if !forceRefresh, let state, let peers = state.peers {
                     cont.resume(returning: peers)
                     if Date().timeIntervalSince(state.refreshed) < 5 || !state.observers.isEmpty { return }
                     discover(recent: [:], nodes: nodes, wolCacheURL: wolCacheURL) { _ in }

@@ -130,6 +130,9 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
     private var lastClickTime: TimeInterval = 0
     private var lastClickPoint: CGPoint = .zero
     private var lastClickCount: Int64 = 1
+    private var wheelAccX: Double = 0
+    private var wheelAccY: Double = 0
+    private var lastWheelIsPixel: Bool?
     private let postEvent: (CGEvent) -> Void
 
     init(display: CGDirectDisplayID) {
@@ -198,6 +201,9 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             }
         }
         buttonsDown.removeAll()
+        wheelAccX = 0
+        wheelAccY = 0
+        lastWheelIsPixel = nil
         if forwardedToDaemon {
             forwardedToDaemon = false
             PrivilegedInputClient.shared.release(sessionID: sessionID)
@@ -324,16 +330,24 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             let location: CGPoint?
             if hasCoords {
                 let nx = Double(xRaw) / 65535.0
-            let ny = Double(yRaw) / 65535.0
-            guard let point = point(normalizedX: nx, normalizedY: ny) else { return }
+                let ny = Double(yRaw) / 65535.0
+                guard let point = point(normalizedX: nx, normalizedY: ny) else { return }
                 lastPointerLocation = point
                 location = point
             } else {
                 location = lastPointerLocation ?? CGEvent(source: nil)?.location
             }
+            if lastWheelIsPixel != isPixel {
+                wheelAccX = 0
+                wheelAccY = 0
+                lastWheelIsPixel = isPixel
+            }
+            let wheel1 = Self.stepWheelAxis(&wheelAccY, delta: -Double(dy))
+            let wheel2 = Self.stepWheelAxis(&wheelAccX, delta: -Double(dx))
+            guard wheel1 != 0 || wheel2 != 0 else { return }
             let units: CGScrollEventUnit = isPixel ? .pixel : .line
             guard let event = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2,
-                                      wheel1: wheelDelta(Double(dy)), wheel2: wheelDelta(Double(dx)), wheel3: 0) else { return }
+                                      wheel1: wheel1, wheel2: wheel2, wheel3: 0) else { return }
             if let location {
                 event.location = location
             }
@@ -673,8 +687,22 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
                        y: bounds.minY + min(max(y, 0), 1) * (bounds.height - 1))
     }
 
-    private func wheelDelta(_ webDelta: Double) -> Int32 {
-        Int32(min(max(-webDelta.rounded(), Double(Int32.min)), Double(Int32.max)))
+    private static func stepWheelAxis(_ acc: inout Double, delta: Double) -> Int32 {
+        guard delta.isFinite, delta != 0 else { return 0 }
+        let eps = 1e-5
+        if (acc > 0 && delta < 0) || (acc < 0 && delta > 0) {
+            acc = 0
+        }
+        let minVal = Double(Int32.min)
+        let maxVal = Double(Int32.max)
+        acc = min(max(acc + delta, minVal), maxVal)
+        let whole = trunc(acc + (acc >= 0 ? eps : -eps))
+        let step = Int32(min(max(whole, minVal), maxVal))
+        if step != 0 {
+            acc -= Double(step)
+            if abs(acc) < eps { acc = 0 }
+        }
+        return step
     }
 
     private func flags(fromBits bits: Int, extra: CGEventFlags = []) -> CGEventFlags {

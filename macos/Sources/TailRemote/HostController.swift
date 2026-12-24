@@ -25,7 +25,7 @@ final class HostController {
     }
     var deviceName: String { Host.current().localizedName ?? "Mac" }
     var access: TSAccess?
-    var peersDiscoverer: (@Sendable ([TSAccess.Node]) async throws -> [[String: Any]])?
+    var peersDiscoverer: (@Sendable ([TSAccess.Node], Bool) async throws -> [[String: Any]])?
     var networkError: String?
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
@@ -240,10 +240,14 @@ final class HostController {
                     response = [[String: Any]]()
                     break
                 }
+                let forceRefresh = req.query["refresh"] == "1"
                 if let peersDiscoverer {
-                    response = try await peersDiscoverer(access.peers)
+                    response = try await peersDiscoverer(access.peers, forceRefresh)
                 } else {
-                    response = try await PeerDiscovery.discoverJSONPayload(nodes: access.peers)
+                    response = try await PeerDiscovery.discoverJSONPayload(
+                        nodes: access.peers,
+                        forceRefresh: forceRefresh
+                    )
                 }
             case ("POST", "/api/wake"):
                 response = try await handleWake(req)
