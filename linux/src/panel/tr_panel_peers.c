@@ -271,7 +271,26 @@ static size_t probe_peers_discover(atomic_bool *stop_flag,
     return out_count;
 }
 
-static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fresh, size_t fresh_count) {
+static bool panel_peer_visible_equal(const tr_panel_peer_t *a, const tr_panel_peer_t *b) {
+    return a->online == b->online &&
+           a->viewing == b->viewing &&
+           a->incoming == b->incoming &&
+           a->is_relayed == b->is_relayed &&
+           a->is_peer_relay == b->is_peer_relay &&
+           a->can_wake == b->can_wake &&
+           a->is_desktop == b->is_desktop &&
+           a->latency_ms == b->latency_ms &&
+           a->last_seen_epoch == b->last_seen_epoch &&
+           strcmp(a->id, b->id) == 0 &&
+           strcmp(a->hostname, b->hostname) == 0 &&
+           strcmp(a->dns, b->dns) == 0 &&
+           strcmp(a->ipv4, b->ipv4) == 0 &&
+           strcmp(a->ipv6, b->ipv6) == 0 &&
+           strcmp(a->url, b->url) == 0 &&
+           strcmp(a->relay, b->relay) == 0;
+}
+
+static bool merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fresh, size_t fresh_count) {
     tr_panel_peer_t prev[TR_DISCOVERY_MAX_PEERS];
     size_t prev_count = st->peer_count;
     if (prev_count > TR_DISCOVERY_MAX_PEERS) prev_count = TR_DISCOVERY_MAX_PEERS;
@@ -320,6 +339,12 @@ static void merge_probed_peers(tr_panel_state_t *st, const tr_panel_peer_t *fres
         qsort(st->peers, st->peer_count, sizeof(tr_panel_peer_t), compare_panel_peers);
     }
     tr_panel_sync_peer_incoming_flags(st);
+
+    if (st->peer_count != prev_count) return true;
+    for (size_t i = 0; i < st->peer_count; ++i) {
+        if (!panel_peer_visible_equal(&st->peers[i], &prev[i])) return true;
+    }
+    return false;
 }
 
 static void *peer_probe_worker(void *arg) {
@@ -388,9 +413,10 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
     if (done) {
         pthread_join(p->probe_thread, NULL);
         p->probe_thread_active = false;
+        bool changed = p->state.peers_scanning;
         p->state.peers_scanning = false;
-        if (has_res) {
-            merge_probed_peers(&p->state, fresh, fresh_count);
+        if (has_res && merge_probed_peers(&p->state, fresh, fresh_count)) {
+            changed = true;
             if (p->focused.peer_index >= 0) p->focused = (tr_hit_t){ TR_HIT_NONE, -1 };
             if (p->pressed.kind == TR_HIT_PEER_ACTION ||
                 p->pressed.kind == TR_HIT_PEER_NAME ||
@@ -404,9 +430,10 @@ void tr_panel_poll_peer_probe_result(tr_wl_panel_t *p) {
                 p->hovered.kind = TR_HIT_NONE;
                 p->hovered.peer_index = -1;
             }
-            tr_panel_relayout(p);
         }
         p->next_probe_ms = tr_panel_monotonic_ms() + 8000;
-        p->dirty = true;
+        if (changed) {
+            tr_panel_relayout(p);
+        }
     }
 }

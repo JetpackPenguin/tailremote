@@ -20,7 +20,8 @@ static const char *friendly_ts_subtitle(const tr_panel_state_t *st) {
 void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scale_y,
                      tr_layout_t *l, const tr_palette_t *pal,
                      const tr_panel_state_t *st, double scroll_y,
-                     tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused, int64_t now_ms) {
+                     tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused,
+                     int64_t now_ms, int64_t now_epoch) {
     const tr_text_style_t f_tab_sel = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_tab     = { "Inter, Sans", 11.5, TR_PANGO_WEIGHT_MEDIUM, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
     const tr_text_style_t f_section = { "Inter, Sans", 12.0, TR_PANGO_WEIGHT_SEMIBOLD, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END };
@@ -420,8 +421,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
             } else {
                 char off_sub[64];
                 if (peer->last_seen_epoch > 0) {
-                    int64_t now_sec = (int64_t)time(NULL);
-                    int64_t elapsed = now_sec > peer->last_seen_epoch ? (now_sec - peer->last_seen_epoch) : 0;
+                    int64_t elapsed = now_epoch > peer->last_seen_epoch ? (now_epoch - peer->last_seen_epoch) : 0;
                     if (elapsed < 60) {
                         snprintf(off_sub, sizeof(off_sub), "Offline · just now");
                     } else if (elapsed < 3600) {

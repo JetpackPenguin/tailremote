@@ -165,7 +165,7 @@ int tr_panel_render_preview(const tr_panel_config_t *cfg) {
     }
 
     tr_hit_t none = { TR_HIT_NONE, -1 };
-    tr_panel_render(&gfx, cr, (double)scale, (double)scale, &layout, &pal, &st, 0.0, none, none, none, tr_panel_monotonic_ms());
+    tr_panel_render(&gfx, cr, (double)scale, (double)scale, &layout, &pal, &st, 0.0, none, none, none, tr_panel_monotonic_ms(), (int64_t)time(NULL));
     gfx.surface_flush(surf);
 
     int status = gfx.surface_write_to_png(surf, cfg->render_preview_path);
@@ -334,7 +334,7 @@ static void fuzz_check_body_scroll(tr_wl_panel_t *p) {
                 ? (tr_hit_t){ mode == 0 ? TR_HIT_COPY_BTN : TR_HIT_DIRECT_TOGGLE, -1 }
                 : frame == 4 ? (tr_hit_t){ TR_HIT_PEER_ACTION, 15 } : none;
             tr_panel_render(&p->gfx, cr, 1.0, 1.0, l, &p->pal, &p->state,
-                            scroll, none, none, focus, 0);
+                            scroll, none, none, focus, 0, (int64_t)time(NULL));
             char path[PATH_MAX];
             snprintf(path, sizeof(path), "%s/scroll-%d-%d.png", dir, mode, frame);
             SCROLL_CHECK(p->gfx.surface_write_to_png(surf, path) == 0);

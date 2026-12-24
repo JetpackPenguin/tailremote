@@ -39,6 +39,7 @@ typedef struct {
     struct wl_keyboard *keyboard;
 
     struct wl_surface *surface;
+    struct wl_callback *frame_cb;
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *xdg_toplevel;
     struct zxdg_toplevel_decoration_v1 *toplevel_decoration;
@@ -46,6 +47,7 @@ typedef struct {
     struct wp_viewport *viewport;
     uint32_t pending_decoration_mode;
     bool has_pending_decoration_mode;
+    bool suspended;
 
     struct wl_cursor_theme *cursor_theme;
     struct wl_surface *cursor_surface;
@@ -106,6 +108,7 @@ typedef struct {
     tr_panel_peer_t probe_result[TR_DISCOVERY_MAX_PEERS];
     size_t probe_result_count;
     int64_t next_probe_ms;
+    int64_t next_peer_age_sec;
 
     /* Async Wake-on-LAN worker */
     pthread_t wake_thread;

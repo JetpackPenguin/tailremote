@@ -232,7 +232,9 @@ static void on_xdg_surface_configure(void *data, struct xdg_surface *surface, ui
         }
     }
     p->configured = true;
-    p->dirty = true;
+    if (!p->suspended) {
+        p->dirty = true;
+    }
 }
 
 const struct xdg_surface_listener tr_panel_xdg_surface_listener = {
@@ -275,10 +277,28 @@ static bool toplevel_states_constrained(struct wl_array *states) {
     return false;
 }
 
+static bool toplevel_states_suspended(struct wl_array *states) {
+    if (!states) return false;
+    uint32_t *s;
+    wl_array_for_each(s, states) {
+        if (*s == 9U) return true;
+    }
+    return false;
+}
+
 static void on_xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
                                       int32_t width, int32_t height, struct wl_array *states) {
     (void)toplevel;
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
+    bool was_suspended = p->suspended;
+    bool now_suspended = toplevel_states_suspended(states);
+    p->suspended = now_suspended;
+    if (now_suspended && p->frame_cb) {
+        wl_callback_destroy(p->frame_cb);
+        p->frame_cb = NULL;
+    } else if (was_suspended && !now_suspended) {
+        p->dirty = true;
+    }
     bool was_cs = p->compositor_sized;
     if (width > 0 || height > 0) {
         int nw = p->width;
@@ -313,9 +333,29 @@ static void on_xdg_toplevel_close(void *data, struct xdg_toplevel *toplevel) {
     p->running = false;
 }
 
+#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
+static void on_xdg_toplevel_configure_bounds(void *data, struct xdg_toplevel *toplevel,
+                                             int32_t width, int32_t height) {
+    (void)data; (void)toplevel; (void)width; (void)height;
+}
+#endif
+
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
+static void on_xdg_toplevel_wm_capabilities(void *data, struct xdg_toplevel *toplevel,
+                                            struct wl_array *capabilities) {
+    (void)data; (void)toplevel; (void)capabilities;
+}
+#endif
+
 const struct xdg_toplevel_listener tr_panel_xdg_toplevel_listener = {
     .configure = on_xdg_toplevel_configure,
     .close = on_xdg_toplevel_close,
+#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
+    .configure_bounds = on_xdg_toplevel_configure_bounds,
+#endif
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
+    .wm_capabilities = on_xdg_toplevel_wm_capabilities,
+#endif
 };
 
 static void on_toplevel_decoration_configure(void *data,
@@ -680,7 +720,12 @@ static void on_registry_global(void *data, struct wl_registry *reg, uint32_t nam
     } else if (strcmp(iface, wl_shm_interface.name) == 0) {
         p->shm = (struct wl_shm *)wl_registry_bind(reg, name, &wl_shm_interface, 1);
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
-        p->wm_base = (struct xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, 1);
+        uint32_t max_v = 1;
+#ifdef XDG_TOPLEVEL_STATE_SUSPENDED_SINCE_VERSION
+        max_v = XDG_TOPLEVEL_STATE_SUSPENDED_SINCE_VERSION;
+#endif
+        uint32_t v = (version < max_v) ? version : max_v;
+        p->wm_base = (struct xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, v);
         xdg_wm_base_add_listener(p->wm_base, &g_wm_base_listener, p);
     } else if (strcmp(iface, zxdg_decoration_manager_v1_interface.name) == 0 && !p->decoration_mgr) {
         p->decoration_mgr = (struct zxdg_decoration_manager_v1 *)wl_registry_bind(

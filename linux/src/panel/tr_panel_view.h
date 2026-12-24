@@ -384,4 +384,5 @@ void tr_panel_draw_update_sheet(const tr_gfx_t *g, cairo_t *cr,
 void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scale_y,
                      tr_layout_t *l, const tr_palette_t *pal,
                      const tr_panel_state_t *st, double scroll_y,
-                     tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused, int64_t now_ms);
+                     tr_hit_t hovered, tr_hit_t pressed, tr_hit_t focused,
+                     int64_t now_ms, int64_t now_epoch);
