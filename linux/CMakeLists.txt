@@ -367,6 +367,28 @@ if(BUILD_TESTING)
   )
   add_test(NAME test_local_auth COMMAND test_local_auth)
 
+  add_executable(test_direct_token_persistence
+    tests/contracts/test_direct_token_persistence.c
+    src/host/tr_host.c
+    src/tr_settings.c
+    src/tr_json.c
+  )
+  target_include_directories(test_direct_token_persistence PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc/include"
+  )
+  target_compile_definitions(test_direct_token_persistence PRIVATE
+    TAILREMOTE_VERSION="${TAILREMOTE_VERSION}"
+    _GNU_SOURCE
+  )
+  target_compile_options(test_direct_token_persistence PRIVATE
+    -Wall -Wextra -Werror
+    $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+  )
+  target_link_libraries(test_direct_token_persistence PRIVATE tailhttp pthread)
+  add_test(NAME test_direct_token_persistence COMMAND test_direct_token_persistence)
+
   add_executable(test_vaapi_hevc_geom
     tests/test_vaapi_hevc_geom.c
     src/encoder/tr_vaapi_buffers.c

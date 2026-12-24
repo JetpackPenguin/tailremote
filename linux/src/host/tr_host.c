@@ -454,6 +454,14 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
             free(host);
             return NULL;
         }
+        if (!cfg->direct_mode && host->direct_want_enabled) {
+            tr_direct_settings_t save_ds;
+            memset(&save_ds, 0, sizeof(save_ds));
+            save_ds.enabled = true;
+            save_ds.port = host->direct_port;
+            snprintf(save_ds.token, sizeof(save_ds.token), "%s", host->direct_token);
+            (void)tr_settings_save_direct(&save_ds);
+        }
     }
 
     pthread_mutex_init(&host->mu, NULL);
