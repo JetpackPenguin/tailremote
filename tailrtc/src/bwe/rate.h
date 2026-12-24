@@ -91,6 +91,15 @@ static int bwe_is_idle_alr(const tailrtc_bwe_t *bwe)
             bwe->sent_bps < 0.5 * (double)bwe->target_bps);
 }
 
+static int bwe_is_low_idle(const tailrtc_bwe_t *bwe)
+{
+    return bwe_is_idle_alr(bwe) ||
+           (bwe->sent_bps > 0.0 && bwe->sent_bps < 1000000.0 &&
+            bwe->sent_bps < 0.25 * (double)bwe->delay_target_bps &&
+            bwe->acked_bps >= 0.50 * bwe->sent_bps &&
+            bwe->last_loss_rate < 0.02);
+}
+
 static int bwe_is_semi_idle_healthy(const tailrtc_bwe_t *bwe)
 {
     return (bwe->sent_bps > 0.0 &&

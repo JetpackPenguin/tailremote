@@ -348,24 +348,26 @@ static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
     double wan_t = bwe_wan_factor(bwe);
 
     int idle_alr = bwe_is_idle_alr(bwe);
-    if (idle_alr) {
+    if (bwe_is_low_idle(bwe)) {
         bwe->was_idle_alr = 1;
         bwe->burst_ramp_until_us = 0;
-    } else if (bwe->was_idle_alr && bwe->sent_bps >= 0.40 * (double)bwe->delay_target_bps) {
+    } else if (bwe->was_idle_alr &&
+               (bwe->sent_bps >= 1000000.0 || bwe->sent_bps >= 0.40 * (double)bwe->delay_target_bps)) {
         bwe->was_idle_alr = 0;
         bwe->idle_exit_us = now_us;
         if (!bwe->had_overuse && bwe->last_loss_rate == 0.0 && bwe->qdelay_ms < 20.0 && wan_t < 0.35) {
-            bwe->burst_ramp_until_us = now_us + 1000000LL;
+            bwe->burst_ramp_until_us = now_us + 2000000LL;
         }
     }
-    int recent_idle = (bwe->idle_exit_us > 0 &&
-                       (now_us - bwe->idle_exit_us) < 250000LL &&
-                       bwe->qdelay_ms <= 135.0);
+    int64_t idle_age_us = (bwe->idle_exit_us > 0) ? (now_us - bwe->idle_exit_us) : -1LL;
+    int recent_idle = (idle_age_us >= 0 && idle_age_us < 750000LL &&
+                       bwe->qdelay_ms <= 135.0 && bwe->last_loss_rate < 0.05);
+    int mismatch_grace = (idle_age_us >= 0 && idle_age_us < 250000LL && bwe->qdelay_ms <= 135.0);
     int owd_active = (bwe->has_owd && (now_us - bwe->last_owd_change_us) < 500000LL);
     int sustained_qdelay = (owd_active && bwe->qdelay_high_since_us > 0 &&
                             (now_us - bwe->qdelay_high_since_us) >= 1000000LL);
     int semi_idle = bwe_is_semi_idle_healthy(bwe) && !sustained_qdelay;
-    int rate_mismatch = owd_active && !recent_idle && bwe_is_severe_mismatch(bwe);
+    int rate_mismatch = owd_active && !mismatch_grace && bwe_is_severe_mismatch(bwe);
     if (bwe->bw_state != TAILRTC_BW_OVERUSE && !idle_alr && owd_active &&
         ((!semi_idle && bwe->qdelay_ms > 95.0) || rate_mismatch)) {
         bwe->bw_state = TAILRTC_BW_OVERUSE;
@@ -432,14 +434,12 @@ static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
                 candidate = 0.80 * (double)bwe->delay_target_bps;
             } else {
                 candidate = 0.80 * ref_bps;
-                if (!rate_mismatch && bwe->qdelay_ms <= 95.0 && bwe->last_loss_rate < 0.05 &&
-                    (recent_idle || (bwe->sent_bps > 0.0 && bwe->acked_bps < 0.35 * bwe->sent_bps))) {
-                    double step_floor = 0.75 * (double)bwe->delay_target_bps;
-                    if (candidate < step_floor) candidate = step_floor;
-                }
-                if (bwe->target_bps < bwe->delay_target_bps && !rate_mismatch && !sustained_qdelay) {
-                    double step_floor = 0.75 * (double)bwe->delay_target_bps;
-                    if (candidate < step_floor) candidate = step_floor;
+                int floor_ok = (!rate_mismatch && bwe->last_loss_rate < 0.05 &&
+                                (recent_idle || (bwe->qdelay_ms <= 95.0 && bwe->sent_bps > 0.0 &&
+                                                 bwe->acked_bps < 0.35 * bwe->sent_bps))) ||
+                               (bwe->target_bps < bwe->delay_target_bps && !rate_mismatch && !sustained_qdelay);
+                if (floor_ok && candidate < 0.75 * (double)bwe->delay_target_bps) {
+                    candidate = 0.75 * (double)bwe->delay_target_bps;
                 }
                 if (candidate > 0.80 * (double)bwe->delay_target_bps) {
                     candidate = 0.80 * (double)bwe->delay_target_bps;
