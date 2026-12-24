@@ -6,6 +6,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
         """(() => {
           window.__imeOriginalCreateDC = RTCPeerConnection.prototype.createDataChannel;
           window.__imeFrames = [];
+          window.__imeKeyEvents = [];
           const decoder = new TextDecoder();
           RTCPeerConnection.prototype.createDataChannel = function(label, options) {
             if (label !== 'input') return window.__imeOriginalCreateDC.call(this, label, options);
@@ -16,7 +17,9 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
               send(data) {
                 const bytes = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength);
                 if (bytes[0] === 5 || bytes[0] === 6) {
-                  window.__imeFrames.push({op: bytes[0], code: decoder.decode(bytes.subarray(4, 4 + bytes[3]))});
+                  const code = decoder.decode(bytes.subarray(4, 4 + bytes[3]));
+                  window.__imeFrames.push({op: bytes[0], code});
+                  window.__imeKeyEvents.push({op: bytes[0], mods: bytes[1], code});
                 } else if (bytes[0] === 7) {
                   window.__imeFrames.push({op: 7, text: decoder.decode(bytes.subarray(3))});
                 }
@@ -74,6 +77,45 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   fire('keydown', 'Process', 'AltRight', {keyCode: 229, location: 2, repeat: true});
                   fire('keyup', 'Alt', 'AltRight', {keyCode: 18, location: 2});
                   check('degraded Hangul repeat and release', [{op: 5, code: 'Lang1'}, ...pair('Lang1')]);
+                  const checkKeys = (name, expected) => {
+                    if (JSON.stringify(window.__imeKeyEvents) !== JSON.stringify(expected)) {
+                      failures.push({name, expected, actual: window.__imeKeyEvents.slice()});
+                    }
+                    window.__imeKeyEvents.length = 0;
+                    window.__imeFrames.length = 0;
+                  };
+                  window.__imeKeyEvents.length = 0;
+                  window.__imeFrames.length = 0;
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  fire('keydown', 'A', 'KeyA', {shiftKey: true});
+                  fire('keyup', 'A', 'KeyA', {shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 2, shiftKey: false});
+                  fire('keydown', 'a', 'KeyA', {shiftKey: false});
+                  fire('keyup', 'a', 'KeyA', {shiftKey: false});
+                  checkKeys('empty-code Right Shift + KeyA + release', [
+                    {op: 5, mods: 1, code: 'ShiftRight'}, {op: 5, mods: 1, code: 'KeyA'},
+                    {op: 6, mods: 1, code: 'KeyA'}, {op: 6, mods: 0, code: 'ShiftRight'},
+                    {op: 5, mods: 0, code: 'KeyA'}, {op: 6, mods: 0, code: 'KeyA'},
+                  ]);
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 0, shiftKey: false});
+                  checkKeys('empty-code Right Shift degraded keyup location 0', [
+                    {op: 5, mods: 1, code: 'ShiftRight'}, {op: 6, mods: 0, code: 'ShiftRight'},
+                  ]);
+                  fire('keydown', 'Shift', 'ShiftLeft', {location: 1, shiftKey: true});
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  fire('keyup', 'Shift', 'ShiftLeft', {location: 1, shiftKey: true});
+                  fire('keyup', 'Shift', '', {location: 2, shiftKey: false});
+                  checkKeys('overlapping ShiftLeft + empty-code ShiftRight', [
+                    {op: 5, mods: 1, code: 'ShiftLeft'}, {op: 5, mods: 1, code: 'ShiftRight'},
+                    {op: 6, mods: 1, code: 'ShiftLeft'}, {op: 6, mods: 0, code: 'ShiftRight'},
+                  ]);
+                  fire('keydown', 'Shift', '', {location: 2, shiftKey: true});
+                  stage.blur();
+                  checkKeys('stage blur releases empty-code ShiftRight', [
+                    {op: 5, mods: 1, code: 'ShiftRight'}, {op: 6, mods: 0, code: 'ShiftRight'},
+                  ]);
+                  stage.focus();
                   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
                   const compose = text => {
                     field.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));

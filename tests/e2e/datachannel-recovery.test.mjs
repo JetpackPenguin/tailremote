@@ -240,6 +240,62 @@ test('real DataChannel loss recovers input while RTP stays connected', { timeout
       assert.equal(await cdp.evaluate('window.peers.length'), offers);
       assert.equal(await cdp.evaluate(`window.peers.at(-1).channels.input.readyState`), 'open');
     });
+
+    await t.test('empty-code Right Shift delivers ShiftRight and resets cleanly on DataChannel close', async () => {
+      await cdp.evaluate(`(() => {
+        const stage = document.getElementById('stage');
+        stage.focus();
+        window.inputPackets.length = 0;
+        const fire = (type, key, code, extra = {}) => stage.dispatchEvent(new KeyboardEvent(type, {
+          key, code, bubbles: true, cancelable: true, ...extra,
+        }));
+        fire('keydown', 'Shift', '', { location: 2, shiftKey: true });
+        fire('keydown', 'A', 'KeyA', { shiftKey: true });
+        fire('keyup', 'A', 'KeyA', { shiftKey: true });
+        fire('keyup', 'Shift', '', { location: 2, shiftKey: false });
+      })()`);
+      await cdp.wait(`window.inputPackets.filter(p => p[0] === 5 || p[0] === 6).length >= 4`);
+      const decoded = await cdp.evaluate(`(() => {
+        const dec = new TextDecoder();
+        return window.inputPackets
+          .filter(p => p[0] === 5 || p[0] === 6)
+          .map(p => ({ op: p[0], mods: p[1], code: dec.decode(new Uint8Array(p.slice(4, 4 + p[3]))) }));
+      })()`);
+      assert.deepEqual(decoded, [
+        { op: 5, mods: 1, code: 'ShiftRight' },
+        { op: 5, mods: 1, code: 'KeyA' },
+        { op: 6, mods: 1, code: 'KeyA' },
+        { op: 6, mods: 0, code: 'ShiftRight' },
+      ]);
+
+      // Hold empty-code Right Shift, close reliable DataChannel, recover, then verify clean location-0 Shift state.
+      const offers = await cdp.evaluate(`(() => {
+        const stage = document.getElementById('stage');
+        stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: '', location: 2, shiftKey: true, bubbles: true, cancelable: true }));
+        window.closedPeer = window.peers.at(-1);
+        window.closedPeer.channels.input.close();
+        return window.peers.length;
+      })()`);
+      await cdp.wait(`window.peers.length === ${offers + 1} && (${ready})`, 5000);
+      await cdp.evaluate(`(() => {
+        const stage = document.getElementById('stage');
+        stage.focus();
+        window.inputPackets.length = 0;
+        stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: '', location: 0, shiftKey: true, bubbles: true, cancelable: true }));
+        stage.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', code: '', location: 0, shiftKey: false, bubbles: true, cancelable: true }));
+      })()`);
+      await cdp.wait(`window.inputPackets.filter(p => p[0] === 5 || p[0] === 6).length >= 2`);
+      const afterRecovery = await cdp.evaluate(`(() => {
+        const dec = new TextDecoder();
+        return window.inputPackets
+          .filter(p => p[0] === 5 || p[0] === 6)
+          .map(p => ({ op: p[0], mods: p[1], code: dec.decode(new Uint8Array(p.slice(4, 4 + p[3]))) }));
+      })()`);
+      assert.deepEqual(afterRecovery, [
+        { op: 5, mods: 1, code: 'ShiftLeft' },
+        { op: 6, mods: 0, code: 'ShiftLeft' },
+      ]);
+    });
   } finally {
     cdp?.ws.close();
     const exited = once(proc, 'exit');
