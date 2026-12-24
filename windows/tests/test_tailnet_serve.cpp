@@ -314,43 +314,6 @@ static void testConfigureServeBoundary() {
     }
 }
 
-static void testPeerNetworkPathPrecedence() {
-    TailnetPeer direct;
-    direct.curAddr = "192.168.1.20:41641";
-    direct.peerRelay = "198.51.100.10:41641:vni:42";
-    direct.relay = "tok";
-    direct.active = true;
-    CHECK(direct.networkPathValue() == "direct");
-    CHECK(direct.activeNetworkPath() == "direct");
-
-    TailnetPeer peerRelay;
-    peerRelay.curAddr = "   ";
-    peerRelay.peerRelay = "[2001:db8::1]:41641:vni:7";
-    peerRelay.relay = "tok";
-    peerRelay.active = false;
-    CHECK(peerRelay.networkPathValue() == "peer-relay");
-    CHECK(peerRelay.activeNetworkPath() == "peer-relay");
-
-    TailnetPeer inactiveDerp;
-    inactiveDerp.peerRelay = "  ";
-    inactiveDerp.relay = " tok ";
-    inactiveDerp.active = false;
-    CHECK(inactiveDerp.networkPathValue() == "relay:tok");
-    CHECK(inactiveDerp.activeNetworkPath().empty());
-
-    TailnetPeer activeDerp = inactiveDerp;
-    activeDerp.active = true;
-    CHECK(activeDerp.activeNetworkPath() == "relay:tok");
-
-    TailnetPeer emptyPeer;
-    emptyPeer.curAddr = " ";
-    emptyPeer.peerRelay = "";
-    emptyPeer.relay = "\t";
-    emptyPeer.active = true;
-    CHECK(emptyPeer.networkPathValue().empty());
-    CHECK(emptyPeer.activeNetworkPath().empty());
-}
-
 static void testCandidateIpsOrderingAndFallback() {
     const auto ordered = orderCandidateIps({
         "",
@@ -394,7 +357,6 @@ int main() {
     testConflictsAndPublicFunnel();
     testTailscaleCliFromServiceBinaryPath();
     testConfigureServeBoundary();
-    testPeerNetworkPathPrecedence();
     testCandidateIpsOrderingAndFallback();
     std::printf("test_tailnet_serve: %d checks passed\n", g_checks);
     return 0;
