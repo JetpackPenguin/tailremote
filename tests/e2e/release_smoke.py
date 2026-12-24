@@ -52,6 +52,7 @@ if __package__:
     from .smoke.audio import run_audio_smoke
     from .smoke.cdp import CDPClient
     from .smoke.clipboard import run_clipboard_smoke
+    from .smoke.stream_mode import run_stream_mode_upgrade_smoke
     from .smoke.video_cadence import run_video_cadence_smoke
     from .smoke.virtual_display import run_virtual_display_smoke
     from .smoke.web_harness import find_chrome, launch_chrome
@@ -60,6 +61,7 @@ else:
     from smoke.audio import run_audio_smoke
     from smoke.cdp import CDPClient
     from smoke.clipboard import run_clipboard_smoke
+    from smoke.stream_mode import run_stream_mode_upgrade_smoke
     from smoke.video_cadence import run_video_cadence_smoke
     from smoke.virtual_display import run_virtual_display_smoke
     from smoke.web_harness import find_chrome, launch_chrome
@@ -571,6 +573,9 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
         if args.clipboard:
             results.append(run_clipboard_smoke(cdp, session_id, args.url))
 
+        # ---- Check 8: Data Saver -> Auto H.264 Resolution ----
+        results.append(run_stream_mode_upgrade_smoke(cdp, target_url, timeout=args.timeout))
+
         return results
     finally:
         if cdp is not None:
@@ -684,7 +689,7 @@ def main() -> int:
         return 1
 
     elapsed = time.monotonic() - start
-    expected_checks = 8 if args.clipboard else 7
+    expected_checks = 9 if args.clipboard else 8
     print_summary(args.url, results, elapsed, expected_checks)
     return 0 if (len(results) == expected_checks and all(r.passed for r in results)) else 1
 

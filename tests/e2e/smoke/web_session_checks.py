@@ -1,9 +1,10 @@
 """Session capability checks in headless Chrome."""
 
+import re
 import time
 
 from .cdp import CDPClient
-from .web_harness import Diagnostics
+from .web_harness import Diagnostics, open_cdp_target
 
 
 _NO_WEBRTC_TITLE = "This browser cannot show the remote desktop. Try another browser."
@@ -128,3 +129,104 @@ def _run_missing_webrtc_case(ws_url: str, url: str, offer_requests: list, stub_j
 def run_missing_webrtc_check(ws_url: str, url: str, offer_requests: list) -> None:
     _run_missing_webrtc_case(ws_url, url, offer_requests, "delete window.RTCPeerConnection;", "deleted")
     _run_missing_webrtc_case(ws_url, url, offer_requests, "window.RTCPeerConnection = {};", "non-callable")
+
+
+def _max_h264_level(sdp: str) -> int:
+    levels = [int(m.group(1), 16) for m in re.finditer(r"profile-level-id=(?:42e0|4d00|4d40|640c|6400)([0-9a-f]{2})\b", sdp, re.I)]
+    return max(levels, default=0)
+
+
+def run_data_saver_offer_check(
+    ws_url: str,
+    url: str,
+    status_state: dict,
+    offer_requests: list,
+    stream_requests: list,
+) -> None:
+    saved_status = dict(status_state)
+    status_state.clear()
+    status_state.update({
+        **saved_status,
+        "platform": "windows",
+        "codecs": ["H264"],
+        "displays": [{
+            "id": "ds-h264",
+            "name": "Win 1080p",
+            "width": 1920,
+            "height": 1080,
+            "pixelWidth": 1920,
+            "pixelHeight": 1080,
+            "refreshRate": 60,
+            "isPrimary": True,
+            "isVirtual": False,
+        }],
+    })
+    cdp = CDPClient(ws_url, timeout=15, handshake_timeout=15)
+    target, session = open_cdp_target(cdp)
+    diag = Diagnostics()
+    cdp.on_event(diag.handle_event)
+
+    def wait_next(items: list, before: int, msg: str):
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and len(items) <= before:
+            time.sleep(0.05)
+        if len(items) <= before:
+            raise RuntimeError(msg)
+        return items[-1]
+
+    def assert_offer(offer: dict, label: str) -> None:
+        lvl = _max_h264_level(offer.get("sdp", ""))
+        if offer.get("displayID") != "ds-h264" or offer.get("fps") != 30 or offer.get("maxBitrateMbps") != 3 or lvl < 0x2A:
+            raise RuntimeError(f"{label} Data Saver offer mismatch: display={offer.get('displayID')}, fps={offer.get('fps')}, bitrate={offer.get('maxBitrateMbps')}, h264Level=0x{lvl:02x}")
+
+    try:
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", {
+            "source": """
+              localStorage.setItem('tailremote.lastDisplay', 'ds-h264');
+              localStorage.setItem('tailremote.display.ds-h264', JSON.stringify({ dataSaver: true }));
+              RTCPeerConnection.prototype.setRemoteDescription = async () => {};
+            """,
+        }, session_id=session)
+
+        offers_before = len(offer_requests)
+        streams_before = len(stream_requests)
+        cdp.call("Page.navigate", {"url": url}, session_id=session)
+        assert_offer(wait_next(offer_requests, offers_before, "Data Saver initial /api/offer not received"), "Initial")
+
+        time.sleep(0.6)
+        offers_before_reconnect = len(offer_requests)
+        cdp.evaluate("document.getElementById('reconnect').click()", session)
+        assert_offer(wait_next(offer_requests, offers_before_reconnect, "Post-detection Data Saver reconnect /api/offer not received"), "Post-detection")
+
+        offers_before_toggle = len(offer_requests)
+        cdp.evaluate(
+            """(() => {
+              document.getElementById('qualityButton').click();
+              const btn = document.querySelector('#panel .segmented button');
+              if (!btn) throw new Error('stream mode button missing');
+              btn.click();
+            })()""",
+            session,
+        )
+        path, body = wait_next(stream_requests, streams_before, "Switching Data Saver -> Auto did not call /api/sessions/<id>/stream")
+        if body.get("fps") != 60 or body.get("maxBitrateMbps") is not None:
+            raise RuntimeError(f"Unexpected live stream update on {path}: {body!r}")
+        if len(offer_requests) != offers_before_toggle:
+            raise RuntimeError("Switching Data Saver -> Auto unexpectedly sent a new /api/offer")
+
+        with diag.lock:
+            errors = (
+                [f"console.error: {e}" for e in diag.console_errors]
+                + [f"pageerror: {e}" for e in diag.page_errors]
+                + [f"http: {e}" for e in diag.http_errors]
+            )
+        if errors:
+            raise RuntimeError(f"Data Saver offer check browser errors: {errors!r}")
+    finally:
+        status_state.clear()
+        status_state.update(saved_status)
+        try:
+            cdp.call("Target.closeTarget", {"targetId": target})
+        except Exception:
+            pass
+        cdp.close()

@@ -29,7 +29,7 @@ if __package__:
     from .e2e.smoke.web_ime_checks import run_ime_checks
     from .e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from .e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
-    from .e2e.smoke.web_session_checks import run_missing_webrtc_check
+    from .e2e.smoke.web_session_checks import run_data_saver_offer_check, run_missing_webrtc_check
     from .e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from .e2e.smoke.web_harness import MOCK_STATUS, Diagnostics, find_chrome, launch_chrome, run_presentation_watchdog_check, run_swap_ctrl_cmd_check
 else:
@@ -38,7 +38,7 @@ else:
     from e2e.smoke.web_ime_checks import run_ime_checks
     from e2e.smoke.web_checks import run_direct_touch_pan_and_drag_check, run_display_panel_scroll_check, run_folder_drop_error_check, run_touch_cursor_pulse_check
     from e2e.smoke.web_desktop_checks import run_desktop_and_orientation_checks
-    from e2e.smoke.web_session_checks import run_missing_webrtc_check
+    from e2e.smoke.web_session_checks import run_data_saver_offer_check, run_missing_webrtc_check
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from e2e.smoke.web_harness import MOCK_STATUS, Diagnostics, find_chrome, launch_chrome, run_presentation_watchdog_check, run_swap_ctrl_cmd_check
 
@@ -64,17 +64,16 @@ def main() -> int:
         status_state = dict(MOCK_STATUS)
         mode_requests: list[tuple[str, dict[str, Any]]] = []
         offer_requests: list[dict[str, Any]] = []
+        stream_requests: list[tuple[str, dict[str, Any]]] = []
         win_modes: list[dict[str, int]] = []
         race_hooks: dict[str, Any] = {"lock": threading.Lock(), "stale_held": 0, "stale_sent": 0}
         handler_cls = type(
             "BoundSmokeHTTPHandler",
             (AuthSmokeHTTPHandler,),
             {
-                "status_state": status_state,
-                "mode_requests": mode_requests,
-                "offer_requests": offer_requests,
-                "win_modes": win_modes,
-                "race_hooks": race_hooks,
+                "status_state": status_state, "mode_requests": mode_requests,
+                "offer_requests": offer_requests, "stream_requests": stream_requests,
+                "win_modes": win_modes, "race_hooks": race_hooks,
             },
         )
         handler = functools.partial(handler_cls, directory=str(web_dir))
@@ -757,9 +756,11 @@ def main() -> int:
                     raise RuntimeError(f"Overlay recovery layout failed: {result!r}")
 
             cdp.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))", session_id)
+            cdp.call("Page.navigate", {"url": "about:blank"}, session_id=session_id)
 
             run_auth_checks(ws_url, f"http://127.0.0.1:{port}/", handler_cls)
             run_missing_webrtc_check(ws_url, f"http://127.0.0.1:{port}/", offer_requests)
+            run_data_saver_offer_check(ws_url, f"http://127.0.0.1:{port}/", status_state, offer_requests, stream_requests)
 
             with diag.lock:
                 errors = (

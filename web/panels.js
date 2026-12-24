@@ -481,7 +481,10 @@ export function installPanels({
       updateMaxSize: true,
       maxWidth: nextMaxSize?.maxWidth ?? 0,
       maxHeight: nextMaxSize?.maxHeight ?? 0,
-    }, (session) => { session.offerMaxSize = nextMaxSize; });
+    }, (session) => {
+      session.offerMaxSize = nextMaxSize;
+      session.fps = mode.fps;
+    });
   }
 
   $('qualityButton').onclick = () => {

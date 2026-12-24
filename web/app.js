@@ -101,17 +101,14 @@ function startViewer() {
   const getSelectionGeneration = () => selectionGeneration;
   const isSelectionCurrent = (generation) => generation === selectionGeneration;
 
-  function availableFps() {
+  function hostRefreshTier() {
     const rawHost = Number(display?.refreshRate) || 60;
-    const hostHz = rawHost >= 110 ? 120 : rawHost >= 82 ? 90 : 60;
-    const cap = Math.min(hostHz, viewerHz);
-    return [30, 60, 90, 120].filter((f) => f <= cap);
+    return rawHost >= 110 ? 120 : rawHost >= 82 ? 90 : 60;
   }
   function streamMode(p = prefs) {
     const dataSaver = Boolean(p?.dataSaver);
-    const tiers = availableFps();
     return {
-      fps: dataSaver ? 30 : tiers[tiers.length - 1] || 60,
+      fps: dataSaver ? 30 : Math.min(hostRefreshTier(), viewerHz),
       maxBitrateMbps: dataSaver ? 3 : null,
     };
   }
@@ -503,7 +500,7 @@ function startViewer() {
   }
 
   session = initSession({
-    getOfferFps: () => viewerHzPending ? Math.max(prefs.fps, 120) : prefs.fps,
+    getOfferFps: () => Math.min(hostRefreshTier(), viewerHzPending ? 120 : viewerHz),
     touchViewer,
     getHost,
     getDisplay,
