@@ -14,8 +14,6 @@ Merry Christmas! Here is v2.5.0, my Christmas gift release 🎄
 - **Linux GPU scaling & lower host CPU**: Offloaded Linux capture scaling and format conversion to GPU pipelines (VA-API / Vulkan / CUDA), significantly reducing host CPU usage during high-resolution sessions.
 - **Redesigned access code card, QR reveal & unified Tailscale install prompt**: Updated the Direct Network QR card with interactive tap/hover reveal, streamlined the 3-OS Hub panels with a unified inline Tailscale install link, and polished typography, hover bars, and light/dark mode contrast (#273, #277).
 - **Smoother mobile mouse, scroll & keyboard feel**: Refined iOS Safari mouse-dock drag precision, softened Android touch haptics, calibrated Linux Wayland/portal scroll sensitivity, and fixed Android Bluetooth keyboard input and Korean/CJK IME handling (#320).
-- **Smaller installers across all 3 OSes**: Added custom payload compression (`TRL2` on Windows, repacked HFS+ ULMO on macOS, tighter packaging on Linux).
-- **Signed installer sizes**: macOS `510 KB` (`0.50 MB`) notarized `.dmg` (`502 KB` ARM64 `.tar.xz` OTA), Windows `542 KB` (`0.53 MB`) EV-signed `setup.exe` (`672 KB` portable `.zip`), Linux `327 KB` (`0.32 MB`) amd64 & arm64 `.deb` / `360 KB` (`0.35 MB`) Arch `.pkg.tar.zst`.
 
 ### Fixes
 - **Audio smoothness & RTP clock stability**: Fixed Windows WASAPI loopback and Linux PipeWire audio RTP timestamp jitter that caused muddy or doubled playback, and hardened macOS ScreenCaptureKit audio fallback and multi-channel audio mixing (#252, #253, #254, #288).
