@@ -269,6 +269,69 @@ const char *tr_update_platform_key(void) {
     return tr_update_platform_key_at(NULL);
 }
 
+static bool has_lang(const char *norm, const char *code) {
+    size_t n = strlen(code);
+    return strncmp(norm, code, n) == 0 && (norm[n] == '\0' || norm[n] == '-');
+}
+
+static bool has_subtag(const char *norm, const char *tag) {
+    size_t n = strlen(tag);
+    const char *p = norm;
+    while ((p = strchr(p, '-')) != NULL) {
+        p++;
+        if (strncmp(p, tag, n) == 0 && (p[n] == '\0' || p[n] == '-')) return true;
+    }
+    return false;
+}
+
+static const char *detect_notes_locale(void) {
+    static const char *const k_vars[] = { "LC_ALL", "LC_MESSAGES", "LANG" };
+    for (size_t i = 0; i < sizeof(k_vars) / sizeof(k_vars[0]); ++i) {
+        const char *raw = getenv(k_vars[i]);
+        if (!raw || !raw[0]) continue;
+
+        char norm[32];
+        size_t len = 0;
+        for (const char *p = raw; *p && *p != '.' && *p != '@' && len + 1 < sizeof(norm); ++p) {
+            unsigned char c = (unsigned char)*p;
+            norm[len++] = (c == '_') ? '-' : (char)tolower(c);
+        }
+        norm[len] = '\0';
+        if (len == 0 || strcmp(norm, "c") == 0 || strcmp(norm, "posix") == 0) continue;
+
+        if (has_lang(norm, "zh")) {
+            if (has_subtag(norm, "tw") || has_subtag(norm, "hk") ||
+                has_subtag(norm, "mo") || has_subtag(norm, "hant")) {
+                return "zh-Hant";
+            }
+            return "zh-Hans";
+        }
+        if (has_lang(norm, "ja")) return "ja";
+        if (has_lang(norm, "ko")) return "ko";
+        if (has_lang(norm, "de")) return "de";
+        if (has_lang(norm, "fr")) return "fr";
+        if (has_lang(norm, "es")) return "es";
+        if (has_lang(norm, "pt")) return "pt";
+        return "en";
+    }
+    return "en";
+}
+
+static const char *select_localized_notes(const tr_jv_t *root) {
+    const tr_jv_t *i18n = tr_jv_get(root, "notesI18n");
+    if (tr_jv_is_obj(i18n)) {
+        const char *locale = detect_notes_locale();
+        const char *localized = tr_jv_str(tr_jv_get(i18n, locale), NULL);
+        if (localized && localized[0]) return localized;
+        if (strcmp(locale, "en") != 0) {
+            const char *en = tr_jv_str(tr_jv_get(i18n, "en"), NULL);
+            if (en && en[0]) return en;
+        }
+    }
+    const char *notes = tr_jv_str(tr_jv_get(root, "notes"), NULL);
+    return (notes && notes[0]) ? notes : NULL;
+}
+
 bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
                                            const char *current_version,
                                            const char *platform_key,
@@ -311,8 +374,8 @@ bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
     snprintf(out->latest, sizeof(out->latest), "%s", norm_ver);
     out->available = current_version && tr_update_semver_is_newer(norm_ver, current_version);
 
-    const char *notes = tr_jv_str(tr_jv_get(root, "notes"), NULL);
-    if (notes && notes[0]) {
+    const char *notes = select_localized_notes(root);
+    if (notes) {
         snprintf(out->notes, sizeof(out->notes), "%s", notes);
     }
 

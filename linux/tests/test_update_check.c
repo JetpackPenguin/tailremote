@@ -738,11 +738,52 @@ static void test_http_update_contract(const char *host_bin) {
     cleanup_http_contract();
 }
 
+static void test_notes_i18n(void) {
+    static const char *const k_vars[3] = { "LC_ALL", "LC_MESSAGES", "LANG" };
+    char *saved[3] = {0};
+    for (int i = 0; i < 3; ++i) {
+        const char *v = getenv(k_vars[i]);
+        saved[i] = v ? strdup(v) : NULL;
+    }
+    const char *i18n_json =
+        "{\"version\":\"2.5.0\",\"notes\":\"Top notes\",\"notesI18n\":{"
+        "\"en\":\"En notes\",\"zh-Hans\":\"Hans notes\","
+        "\"zh-Hant\":\"Hant notes\",\"ja\":\"Ja notes\"}}";
+    const char *empty_i18n = "{\"version\":\"2.5.0\",\"notes\":\"Top notes\",\"notesI18n\":{}}";
+    const char *partial_i18n =
+        "{\"version\":\"2.5.0\",\"notes\":\"Top notes\",\"notesI18n\":{\"en\":\"En fb\",\"ja\":\"\"}}";
+    static const struct { const char *all, *msg, *lang, *want; } k_cases[] = {
+        { NULL, NULL, "zh_CN.UTF-8", "Hans notes" },
+        { NULL, NULL, "zh_TW.UTF-8", "Hant notes" },
+        { NULL, "ja_JP.UTF-8", "zh_CN.UTF-8", "Ja notes" },
+        { "C", "POSIX", "sv_SE.UTF-8", "En notes" },
+        { "C", NULL, NULL, "En notes" },
+    };
+    tr_update_info_t info;
+    for (size_t i = 0; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        const char *vals[3] = { k_cases[i].all, k_cases[i].msg, k_cases[i].lang };
+        for (int j = 0; j < 3; ++j)
+            (void)(vals[j] ? setenv(k_vars[j], vals[j], 1) : unsetenv(k_vars[j]));
+        CHECK(tr_update_parse_manifest(i18n_json, strlen(i18n_json), "2.1.0", &info));
+        CHECK(strcmp(info.notes, k_cases[i].want) == 0);
+    }
+    setenv("LC_ALL", "ja_JP.UTF-8", 1);
+    CHECK(tr_update_parse_manifest(partial_i18n, strlen(partial_i18n), "2.1.0", &info));
+    CHECK(strcmp(info.notes, "En fb") == 0);
+    CHECK(tr_update_parse_manifest(empty_i18n, strlen(empty_i18n), "2.1.0", &info));
+    CHECK(strcmp(info.notes, "Top notes") == 0);
+    for (int i = 0; i < 3; ++i) {
+        if (saved[i]) { setenv(k_vars[i], saved[i], 1); free(saved[i]); }
+        else unsetenv(k_vars[i]);
+    }
+}
+
 extern int test_update_platform_contracts(void);
 
 int main(int argc, char **argv) {
     test_semver_comparisons();
     test_manifest_parsing();
+    test_notes_i18n();
     test_command_formatting();
     g_checks += test_update_platform_contracts();
     test_fetch_cancellation();
