@@ -516,8 +516,11 @@ void activate(int id) {
         PostMessageW(window, WM_CLOSE, 0, 0);
         return;
     }
-    case TsOpenConsole: {
-        if (!openUrl(L"https://login.tailscale.com/admin/dns")) {
+    case TsOpenConsole:
+    case TsGetTailscale: {
+        const wchar_t *url = id == TsGetTailscale ? L"https://tailscale.com/download/windows"
+                                                : L"https://login.tailscale.com/admin/dns";
+        if (!openUrl(url)) {
             MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
                         MB_ICONWARNING);
         }

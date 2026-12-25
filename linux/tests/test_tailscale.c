@@ -177,8 +177,11 @@ int main(void) {
         "exit 127\n";
     CHECK(write_script(tmpdir, "ts_127.sh", notfound_script, path, sizeof(path)) == 0);
     CHECK(tr_tailscale_query_with_bin(path, &st, 7443) == -1);
-    CHECK(strcmp(st.error, "tailscale CLI not found") == 0);
+    CHECK(strcmp(st.error, "Cannot run tailscale CLI") == 0);
     unlink(path);
+
+    CHECK(tr_tailscale_query_with_bin(NULL, &st, 7443) == -1);
+    CHECK(strcmp(st.error, "tailscale CLI not found") == 0);
 
     /* 4. Serve failure preserves stderr diagnostics with trailing newlines stripped */
     const char *serve_fail_script =

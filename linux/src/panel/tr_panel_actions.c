@@ -622,6 +622,9 @@ void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
     case TR_HIT_QR_BADGE:
         tr_panel_action_copy_url(p);
         break;
+    case TR_HIT_GET_TAILSCALE:
+        tr_panel_open_default_browser("https://tailscale.com/download/linux");
+        break;
     case TR_HIT_AI_FIX:
         action_ai_fix(p);
         break;

@@ -326,7 +326,7 @@ final class TailscaleShareCard {
 
     private let deviceNameLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
-    private let consoleButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("tailscale.openConsole"))
+    private let tailscaleActionButton = ModernButton(variant: .secondary, compact: true)
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
     private let copyButton = ModernButton(variant: .primary, compact: false)
     private var qrBadge = QRCodeBadge()
@@ -347,14 +347,9 @@ final class TailscaleShareCard {
         let titleStack = HubTheme.makeStack([deviceNameLabel, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
         let headerRow = HubTheme.makeStack([iconBadge.view, titleStack], orientation: .horizontal, alignment: .centerY, spacing: 12)
 
-        consoleButton.onClick = {
-            if let url = URL(string: "https://login.tailscale.com/admin/dns") {
-                NSWorkspace.shared.open(url)
-            }
-        }
         aiCopyButton.isHidden = true
 
-        let leftStack = HubTheme.makeStack([headerRow, consoleButton, aiCopyButton, copyButton], orientation: .vertical, alignment: .leading, spacing: 12)
+        let leftStack = HubTheme.makeStack([headerRow, tailscaleActionButton, aiCopyButton, copyButton], orientation: .vertical, alignment: .leading, spacing: 12)
         let spacer = HubTheme.makeSpacer(minWidth: 8, priority: .init(1))
         let mainRow = HubTheme.makeStack([leftStack, spacer, qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
         view.addSubview(mainRow)
@@ -363,14 +358,19 @@ final class TailscaleShareCard {
 
     func update(state: HubState, lang: AppLanguage) {
         let httpsRequired = state.networkError?.contains("login.tailscale.com/admin/dns") == true
+        let notInstalled = state.networkError == TSAccess.AccessError.notInstalled.errorDescription
         let showAI = state.networkError.map { !AITroubleshoot.isSimpleTailscalePrerequisite($0) } ?? false
 
         deviceNameLabel.stringValue = state.deviceName
         if let error = state.networkError {
             let tunRequired = error == TSAccess.AccessError.tunRequired.errorDescription
-            subtitleLabel.stringValue = httpsRequired
-                ? lang.t("tailscale.httpsRequired")
-                : (tunRequired ? lang.t("tailscale.tunRequired") : (showAI ? lang.t("ai.tailscaleFailed") : error))
+            if notInstalled {
+                subtitleLabel.stringValue = lang.t("tailscale.notInstalled")
+            } else if httpsRequired {
+                subtitleLabel.stringValue = lang.t("tailscale.httpsRequired")
+            } else {
+                subtitleLabel.stringValue = tunRequired ? lang.t("tailscale.tunRequired") : (showAI ? lang.t("ai.tailscaleFailed") : error)
+            }
             subtitleLabel.textColor = .systemOrange
         } else if state.remoteURL != nil {
             subtitleLabel.stringValue = lang.t("share.scanOrCopy")
@@ -380,9 +380,16 @@ final class TailscaleShareCard {
             subtitleLabel.textColor = .secondaryLabelColor
         }
 
-        consoleButton.isHidden = !httpsRequired
-        if httpsRequired {
-            consoleButton.configure(title: lang.t("tailscale.openConsole"), leadingSymbol: "arrow.up.right")
+        tailscaleActionButton.isHidden = !httpsRequired && !notInstalled
+        if !tailscaleActionButton.isHidden {
+            let title = lang.t(notInstalled ? "tailscale.getTailscale" : "tailscale.openConsole")
+            let address = notInstalled ? "https://tailscale.com/download/mac" : "https://login.tailscale.com/admin/dns"
+            tailscaleActionButton.configure(title: title, leadingSymbol: "arrow.up.right")
+            tailscaleActionButton.onClick = {
+                if let url = URL(string: address) {
+                    NSWorkspace.shared.open(url)
+                }
+            }
         }
 
         aiCopyButton.isHidden = !showAI

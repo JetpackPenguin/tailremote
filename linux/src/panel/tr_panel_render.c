@@ -9,7 +9,7 @@ static const char *friendly_ts_subtitle(const tr_panel_state_t *st) {
     const char *e = st->network_error;
     if (e[0]) {
         if (strstr(e, "NeedsLogin") || strstr(e, "login")) return "Tailscale needs sign-in";
-        if (strstr(e, "not found")) return "Tailscale isn't installed";
+        if (tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) return "Tailscale isn't installed";
         if (strstr(e, "not running") || strstr(e, "stopped") || strstr(e, "Stopped"))
             return "Tailscale isn't running";
         return "Tailscale needs attention";
@@ -178,11 +178,15 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
         tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
                                text_w, 18.0, &f_hint, hint_col);
 
-        /* Primary Copy Link button (or One-Click Fix with AI when Tailscale isn't ready) */
-        tr_hit_kind_t btn_hit = ts_ready ? TR_HIT_COPY_BTN : TR_HIT_AI_FIX;
-        tr_panel_draw_share_action_btn(g, cr, l->copy_btn, &f_btn, pal, ts_ready,
-                                       ts_ready && (now_ms < st->copied_until_ms),
-                                       st->has_ai_cli, hovered.kind == btn_hit, pressed.kind == btn_hit);
+        tr_hit_kind_t btn_hit = tr_panel_tailscale_action(st);
+        if (btn_hit == TR_HIT_GET_TAILSCALE) {
+            tr_panel_draw_secondary_btn(g, cr, l->copy_btn, "Get Tailscale", false,
+                                        hovered.kind == btn_hit, pressed.kind == btn_hit, &f_pbtn, pal);
+        } else {
+            tr_panel_draw_share_action_btn(g, cr, l->copy_btn, &f_btn, pal, ts_ready,
+                                           ts_ready && (now_ms < st->copied_until_ms),
+                                           st->has_ai_cli, hovered.kind == btn_hit, pressed.kind == btn_hit);
+        }
 
         /* QR Code Badge */
         if (st->qr_valid) {

@@ -39,6 +39,12 @@ static bool has_flatpak_app_cb(const char *app_id, void *ctx) {
     return tr_panel_flatpak_app_installed(app_id);
 }
 
+void tr_panel_open_default_browser(const char *url) {
+    const char *argv[] = { "xdg-open", url, NULL };
+    const char *unset_display[] = { "DISPLAY", NULL };
+    (void)tr_proc_spawn_detached(argv, getenv("WAYLAND_DISPLAY") != NULL ? unset_display : NULL);
+}
+
 static void launch_peer_url(const char *url) {
     if (!is_valid_http_url(url)) return;
     char url_buf[300];
@@ -79,9 +85,7 @@ static void launch_peer_url(const char *url) {
         return;
     }
 
-    const char *argv[] = { "xdg-open", url_buf, NULL };
-    const char *unset_display[] = { "DISPLAY", NULL };
-    (void)tr_proc_spawn_detached(argv, getenv("WAYLAND_DISPLAY") != NULL ? unset_display : NULL);
+    tr_panel_open_default_browser(url_buf);
 }
 
 typedef struct {

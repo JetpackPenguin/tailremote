@@ -209,7 +209,7 @@ TR_TS_TESTABLE int tr_tailscale_query_with_bin(const char *ts_bin, tr_ts_status_
     int rc = run_cmd_capture(argv, false, &raw, &raw_len, 16 * 1024 * 1024);
     if (rc != 0 || !raw || raw_len == 0) {
         snprintf(out->error, sizeof(out->error),
-                 rc == 127 ? "tailscale CLI not found" : "tailscale is not running");
+                 rc < 0 || rc == 127 ? "Cannot run tailscale CLI" : "tailscale is not running");
         free(raw);
         return -1;
     }

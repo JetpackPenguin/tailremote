@@ -280,12 +280,12 @@ void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout
         l->share_card.y + pad,
         qr_sz, qr_sz
     };
-    bool ts_ready = st && st->url[0] && !st->network_error[0];
     double ai_btn_w = (st && st->has_ai_cli) ? 122.0 : 158.0;
+    bool ts_ai_action = st && tr_panel_tailscale_action(st) == TR_HIT_AI_FIX;
     l->copy_btn = (tr_rect_t){
         l->share_card.x + pad,
         l->share_card.y + 70.0,
-        ts_ready ? 122.0 : ai_btn_w, 34.0
+        ts_ai_action ? ai_btn_w : 122.0, 34.0
     };
 
     /* Direct Network (LAN / VPN) Share Card controls */
@@ -479,9 +479,8 @@ tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
     y += scroll_y;
 
     if (st->share_tab == TR_TAB_TAILSCALE) {
-        bool ts_ready = (st->url[0] != '\0' && st->network_error[0] == '\0');
         if (rect_contains(l->copy_btn, x, y)) {
-            h.kind = ts_ready ? TR_HIT_COPY_BTN : TR_HIT_AI_FIX;
+            h.kind = tr_panel_tailscale_action(st);
             return h;
         }
         if (st->qr_valid && rect_contains(l->qr_badge, x, y)) {
@@ -548,6 +547,12 @@ tr_hit_t tr_panel_hit_test(const tr_layout_t *l, const tr_panel_state_t *st,
     return h;
 }
 
+tr_hit_kind_t tr_panel_tailscale_action(const tr_panel_state_t *st) {
+    if (strcmp(st->network_error, "tailscale CLI not found") == 0) return TR_HIT_GET_TAILSCALE;
+    if (st->url[0] && !st->network_error[0]) return TR_HIT_COPY_BTN;
+    return TR_HIT_AI_FIX;
+}
+
 bool tr_panel_focus_target(const tr_layout_t *l, const tr_panel_state_t *st, int index,
                            tr_hit_t *hit, tr_rect_t *rect, bool *body) {
 #define TARGET(kind_, rect_, body_, peer_) do { \
@@ -562,8 +567,7 @@ bool tr_panel_focus_target(const tr_layout_t *l, const tr_panel_state_t *st, int
     TARGET(TR_HIT_TAB_TAILSCALE, l->tab_tailscale, false, -1);
     TARGET(TR_HIT_TAB_DIRECT, l->tab_direct, false, -1);
     if (st->share_tab == TR_TAB_TAILSCALE) {
-        bool ready = st->url[0] && !st->network_error[0];
-        TARGET(ready ? TR_HIT_COPY_BTN : TR_HIT_AI_FIX, l->copy_btn, true, -1);
+        TARGET(tr_panel_tailscale_action(st), l->copy_btn, true, -1);
         if (st->qr_valid) TARGET(TR_HIT_QR_BADGE, l->qr_badge, true, -1);
     } else {
         TARGET(TR_HIT_DIRECT_TOGGLE, l->direct_toggle, true, -1);

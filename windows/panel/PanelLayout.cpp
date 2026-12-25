@@ -84,10 +84,14 @@ bool isTailscaleHttpsRequired() {
     return model.url.empty() && model.networkError.find(L"login.tailscale.com/admin/dns") != std::wstring::npos;
 }
 
+static bool isTailscaleNotInstalled() {
+    return model.url.empty() && model.networkError == L"Install Tailscale for Windows";
+}
+
 bool isTailscaleUnexpectedError() {
     if (!model.url.empty() || model.networkError.empty() || isTailscaleHttpsRequired())
         return false;
-    return model.networkError != L"Install Tailscale for Windows" &&
+    return !isTailscaleNotInstalled() &&
            model.networkError != L"Connect to Tailscale" &&
            model.networkError != L"Tailscale is reconnecting...";
 }
@@ -96,7 +100,7 @@ float desiredCardHeight() {
     if (shareTab == ShareTab::Tailscale) {
         if (!model.url.empty())
             return 120.0f;
-        return (isTailscaleHttpsRequired() || isTailscaleUnexpectedError()) ? 114.0f : 72.0f;
+        return (isTailscaleHttpsRequired() || isTailscaleNotInstalled() || isTailscaleUnexpectedError()) ? 114.0f : 72.0f;
     }
     if (model.directEnabled)
         return model.directError.empty() ? 182.0f : 224.0f;
@@ -213,14 +217,12 @@ void layout() {
     putScrollable(QR, width - 36 - 88, cardTop + 16, 88, 88);
     {
         float scaleF = float(dpi * textScale) / 9600.0f;
-        int consoleW = std::clamp(
-            int(std::ceil(measureTextWidth(controls[TsOpenConsole].text, fmtSemiBold.Get()) / scaleF)) + 36, 116,
-            std::max(116, width - 72));
-        putScrollable(TsOpenConsole, 36, cardTop + 68, consoleW, 32);
-        int tsAiW = std::clamp(
-            int(std::ceil(measureTextWidth(controls[TsCopyAiBtn].text, fmtSemiBold.Get()) / scaleF)) + 36, 116,
-            std::max(116, width - 72));
-        putScrollable(TsCopyAiBtn, 36, cardTop + 68, tsAiW, 32);
+        for (int id : {TsOpenConsole, TsGetTailscale, TsCopyAiBtn}) {
+            int buttonW = std::clamp(
+                int(std::ceil(measureTextWidth(controls[id].text, fmtSemiBold.Get()) / scaleF)) + 36, 116,
+                std::max(116, width - 72));
+            putScrollable(id, 36, cardTop + 68, buttonW, 32);
+        }
     }
 
     // Direct Network inline card controls (top-right toggle pinned at cardTop + 22)
@@ -296,6 +298,7 @@ struct RenderCache {
     bool directEnabled = false;
     bool errHint = false;
     bool httpsReq = false;
+    bool tsNotInstalled = false;
     bool tsUnexpected = false;
     bool footerIcon = false;
     std::string updateState;
@@ -340,6 +343,7 @@ void render(bool forceLayout) {
         fonts();
         set(SectionLabel, T(tv::i18n::Key::SectionShareThisPc));
         set(TsOpenConsole, T(tv::i18n::Key::TailscaleOpenConsole));
+        set(TsGetTailscale, T(tv::i18n::Key::TailscaleGetTailscale));
         set(PeersTitle, T(tv::i18n::Key::SectionMyDevices));
         set(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockLabel));
         set(Login, T(tv::i18n::Key::LaunchAtLoginLabel));
@@ -400,8 +404,10 @@ void render(bool forceLayout) {
     const bool showTs = (shareTab == ShareTab::Tailscale);
     const bool httpsReq = isTailscaleHttpsRequired();
     const bool tsUnexpected = isTailscaleUnexpectedError();
-    if (httpsReq != c.httpsReq || tsUnexpected != c.tsUnexpected) {
+    const bool tsNotInstalled = isTailscaleNotInstalled();
+    if (httpsReq != c.httpsReq || tsUnexpected != c.tsUnexpected || tsNotInstalled != c.tsNotInstalled) {
         c.httpsReq = httpsReq;
+        c.tsNotInstalled = tsNotInstalled;
         c.tsUnexpected = tsUnexpected;
         needLayout = true;
     }
@@ -413,6 +419,8 @@ void render(bool forceLayout) {
     enableIfChanged(QR, !model.url.empty());
     showIfChanged(TsOpenConsole, showTs && httpsReq);
     enableIfChanged(TsOpenConsole, showTs && httpsReq);
+    showIfChanged(TsGetTailscale, showTs && tsNotInstalled);
+    enableIfChanged(TsGetTailscale, showTs && tsNotInstalled);
     showIfChanged(TsCopyAiBtn, showTs && tsUnexpected);
     enableIfChanged(TsCopyAiBtn, showTs && tsUnexpected);
 

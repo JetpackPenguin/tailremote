@@ -27,15 +27,18 @@ struct TSAccess: Sendable {
         let errorDescription: String?
         let isTransient: Bool
         let preservesRemoteOrigin: Bool
+        let exitStatus: Int32?
 
-        init(_ message: String, isTransient: Bool = false, preservesRemoteOrigin: Bool = false) {
+        init(_ message: String, isTransient: Bool = false, preservesRemoteOrigin: Bool = false, exitStatus: Int32? = nil) {
             self.errorDescription = message
             self.isTransient = isTransient
             self.preservesRemoteOrigin = preservesRemoteOrigin
+            self.exitStatus = exitStatus
         }
 
         static let reconnecting = AccessError("Tailscale is reconnecting...", isTransient: true, preservesRemoteOrigin: true)
         static let reconnectingUnconfigured = AccessError("Tailscale is reconnecting...", isTransient: true, preservesRemoteOrigin: false)
+        static let notInstalled = AccessError("Tailscale isn’t installed.")
         static let tunRequired = AccessError(
             "Tailscale userspace networking (TUN=false) is not supported. Enable Tailscale TUN mode (or use Tailscale.app), or use Direct Network."
         )
@@ -279,13 +282,20 @@ struct TSAccess: Sendable {
     }
 
     static func resolveExecutable(candidates: [String] = defaultCandidatePaths) throws -> String {
+        var foundExecutable = false
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             guard isTrustedExecutable(at: path) else { continue }
-            if (try? run(path, ["--version"])) != nil {
+            do {
+                _ = try run(path, ["--version"])
                 return path
+            } catch let error as AccessError where error.exitStatus == 127
+                && error.localizedDescription.contains(": No such file or directory") {
+                continue
+            } catch {
+                foundExecutable = true
             }
         }
-        throw AccessError("Connect Tailscale to continue.")
+        throw foundExecutable ? AccessError("Connect Tailscale to continue.") : AccessError.notInstalled
     }
 
     static func cachedExecutable(candidates: [String] = defaultCandidatePaths) throws -> String {
@@ -580,7 +590,8 @@ struct TSAccess: Sendable {
             throw AccessError(
                 message.isEmpty ? "Tailscale exited with code \(task.terminationStatus)." : message,
                 isTransient: true,
-                preservesRemoteOrigin: preservesRemoteOriginOnFailure
+                preservesRemoteOrigin: preservesRemoteOriginOnFailure,
+                exitStatus: task.terminationStatus
             )
         }
         return output

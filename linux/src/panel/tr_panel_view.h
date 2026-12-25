@@ -216,6 +216,7 @@ typedef enum {
     TR_HIT_TAB_DIRECT,
     TR_HIT_CLOSE_BTN,
     TR_HIT_COPY_BTN,
+    TR_HIT_GET_TAILSCALE,
     TR_HIT_AI_FIX,
     TR_HIT_QR_BADGE,
     TR_HIT_DIRECT_TOGGLE,
@@ -349,6 +350,8 @@ void tr_panel_draw_dot_label(const tr_gfx_t *g, cairo_t *cr,
                              double x, double y, double w,
                              tr_rgba_t dot_col, tr_rgba_t text_col,
                              const char *text, const tr_text_style_t *style);
+tr_hit_kind_t tr_panel_tailscale_action(const tr_panel_state_t *st);
+
 void tr_panel_draw_secondary_btn(const tr_gfx_t *g, cairo_t *cr, tr_rect_t r,
                                  const char *label, bool disabled, bool hot, bool pressed,
                                  const tr_text_style_t *style, const tr_palette_t *pal);
