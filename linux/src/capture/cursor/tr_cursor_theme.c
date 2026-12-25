@@ -53,7 +53,7 @@ void tr_cursor_theme_settings(tr_cursor_theme_t *s) {
         }
         f = popen("gsettings get org.gnome.desktop.interface cursor-size 2>/dev/null", "r");
         if (f) {
-            (void)fgets(size, sizeof(size), f);
+            if (!fgets(size, sizeof(size), f)) size[0] = '\0';
             pclose(f);
         }
     }

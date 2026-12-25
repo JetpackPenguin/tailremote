@@ -111,7 +111,8 @@ void tr_host_lock_stop(tr_host_t *host) {
     atomic_store(&watch->stop, true);
     if (watch->started) {
         uint64_t one = 1;
-        (void)write(watch->wake, &one, sizeof(one));
+        ssize_t written = write(watch->wake, &one, sizeof(one));
+        (void)written;
         pthread_join(watch->thread, NULL);
     }
     sd_bus_slot_unref(watch->slot);
