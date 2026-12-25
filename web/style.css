@@ -1473,7 +1473,7 @@ body.view-mode {
   right: 9px;
 }
 #revealBar.visible {
-  opacity: 0.82;
+  opacity: 0.36;
   transform: translateX(-50%) translateY(0) scaleX(1) scaleY(1);
   pointer-events: auto;
   transition:
@@ -1482,6 +1482,10 @@ body.view-mode {
     background-color 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease;
+}
+#revealBar.visible[data-net='warn'],
+#revealBar.visible[data-net='err'] {
+  opacity: 0.88;
 }
 @media (hover: hover) and (pointer: fine) {
   #revealBar.visible:hover,
