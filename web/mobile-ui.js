@@ -126,8 +126,10 @@ export function installMobileUI({
       const ox = e.clientX - activeDrag.startX;
       const oy = e.clientY - activeDrag.startY;
       if (!activeDrag.moved) {
-        if (Math.hypot(ox, oy) < 3) return;
+        if (Math.hypot(ox, oy) < 8) return;
         activeDrag.moved = true;
+        activeDrag.lastX = e.clientX;
+        activeDrag.lastY = e.clientY;
         draggingCount += 1;
         mouseDock.classList.add('dragging');
       }
@@ -139,7 +141,7 @@ export function installMobileUI({
       const dy = e.clientY - activeDrag.lastY;
       activeDrag.lastX = e.clientX;
       activeDrag.lastY = e.clientY;
-      input.dragMouse(dx, dy);
+      if (dx || dy) input.dragMouse(dx, dy);
     });
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);

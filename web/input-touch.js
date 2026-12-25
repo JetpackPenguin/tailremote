@@ -551,7 +551,7 @@ export function installTouchInput({
             clearPendingTap();
             pointer('move', 0, modifiers());
             pointer('down', 0, modifiers());
-            try { navigator.vibrate?.(10); } catch {}
+            try { navigator.vibrate?.(4); } catch {}
           }, 380);
         }
       } else {

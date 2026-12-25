@@ -540,17 +540,22 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
     pthread_mutex_lock(&in->lock);
     tr_input_sync_events_locked(in, false, false);
     if (in->vptr && in->display) {
+        static const double k_wayland_wheel_scale = 0.30;
         const uint32_t ts = tr_input_now_ms();
         zwlr_virtual_pointer_v1_axis_source(in->vptr, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
         if (dy != 0.0) {
+            wl_fixed_t fy = wl_fixed_from_double(dy * k_wayland_wheel_scale);
+            if (fy == 0) fy = (dy > 0.0) ? 1 : -1;
             zwlr_virtual_pointer_v1_axis(in->vptr, ts,
                                          WL_POINTER_AXIS_VERTICAL_SCROLL,
-                                         wl_fixed_from_double(dy));
+                                         fy);
         }
         if (dx != 0.0) {
+            wl_fixed_t fx = wl_fixed_from_double(dx * k_wayland_wheel_scale);
+            if (fx == 0) fx = (dx > 0.0) ? 1 : -1;
             zwlr_virtual_pointer_v1_axis(in->vptr, ts,
                                          WL_POINTER_AXIS_HORIZONTAL_SCROLL,
-                                         wl_fixed_from_double(dx));
+                                         fx);
         }
         zwlr_virtual_pointer_v1_frame(in->vptr);
         wl_display_flush(in->display);

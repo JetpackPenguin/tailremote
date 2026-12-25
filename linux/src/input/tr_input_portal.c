@@ -139,11 +139,12 @@ void tr_input_portal_mouse_wheel(tr_input_portal_t *p, double dx, double dy) {
     if (dx == 0.0 && dy == 0.0) {
         return;
     }
+    static const double k_portal_wheel_scale = 0.30;
     if (dx < -10000.0) dx = -10000.0;
     if (dx >  10000.0) dx =  10000.0;
     if (dy < -10000.0) dy = -10000.0;
     if (dy >  10000.0) dy =  10000.0;
-    (void)p->ops->pointer_axis(p->ctx, dx, dy);
+    (void)p->ops->pointer_axis(p->ctx, dx * k_portal_wheel_scale, dy * k_portal_wheel_scale);
 }
 
 static void set_magnify_ctrl(tr_input_portal_t *p, bool active) {
