@@ -34,7 +34,7 @@ uint32_t tr_pw_build_hdr_params(struct spa_pod_builder *b, const struct spa_pod 
             spa_pod_builder_prop(b, SPA_FORMAT_VIDEO_colorPrimaries, SPA_POD_PROP_FLAG_MANDATORY);
             spa_pod_builder_id(b, SPA_VIDEO_COLOR_PRIMARIES_BT2020);
             spa_pod_builder_prop(b, SPA_FORMAT_VIDEO_transferFunction, SPA_POD_PROP_FLAG_MANDATORY);
-            spa_pod_builder_id(b, SPA_VIDEO_TRANSFER_SMPTE2084);
+            spa_pod_builder_id(b, TR_SPA_VIDEO_TRANSFER_SMPTE2084);
             spa_pod_builder_prop(b, SPA_FORMAT_VIDEO_colorMatrix, SPA_POD_PROP_FLAG_MANDATORY);
             spa_pod_builder_id(b, p010 ? SPA_VIDEO_COLOR_MATRIX_BT2020 : SPA_VIDEO_COLOR_MATRIX_RGB);
             spa_pod_builder_prop(b, SPA_FORMAT_VIDEO_colorRange, SPA_POD_PROP_FLAG_MANDATORY);

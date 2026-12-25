@@ -5,6 +5,10 @@
 #include <stdatomic.h>
 #include <pipewire/pipewire.h>
 
+enum {
+    TR_SPA_VIDEO_TRANSFER_SMPTE2084 = 14u,
+};
+
 struct tr_capture_pw {
     atomic_int refcount;
     tr_portal_session_t *portal;

@@ -181,7 +181,7 @@ static void on_stream_param_changed(void *userdata, uint32_t id, const struct sp
     pw->hdr = (drm_fmt == TR_DRM_FORMAT_P010 || drm_fmt == TR_DRM_FORMAT_ABGR2101010 ||
         drm_fmt == TR_DRM_FORMAT_XBGR2101010) && atomic_load(&pw->hdr_requested) &&
         info.info.raw.color_primaries == SPA_VIDEO_COLOR_PRIMARIES_BT2020 &&
-        info.info.raw.transfer_function == SPA_VIDEO_TRANSFER_SMPTE2084 &&
+        (uint32_t)info.info.raw.transfer_function == TR_SPA_VIDEO_TRANSFER_SMPTE2084 &&
         (drm_fmt == TR_DRM_FORMAT_P010 ?
             info.info.raw.color_matrix == SPA_VIDEO_COLOR_MATRIX_BT2020 && info.info.raw.color_range == SPA_VIDEO_COLOR_RANGE_16_235 :
             info.info.raw.color_matrix == SPA_VIDEO_COLOR_MATRIX_RGB && info.info.raw.color_range == SPA_VIDEO_COLOR_RANGE_0_255);
