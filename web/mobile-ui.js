@@ -461,13 +461,14 @@ export function installMobileUI({
     preventBlur(hideBtn);
     hideBtn.onclick = () => {
       resetKeyboardUi({ closeInput: true });
-      restoreStageFocus?.(hideBtn);
+      if (input.isAndroidProxy?.()) hideBtn.blur?.();
+      else restoreStageFocus?.(hideBtn);
     };
     botRow.append(hideBtn);
     keyBar.append(topRow, botRow);
   }
 
-  softKeyboard.addEventListener('focus', () => {
+  function onSoftKeyboardOpened() {
     if (!touchViewer) return;
     cancelKbDismissTimer();
     hadVisibleKeyboard = false;
@@ -481,10 +482,18 @@ export function installMobileUI({
     refreshTouchMode();
     syncKeyBarPosition();
     setTimeout(syncKeyBarPosition, 120);
-  });
-  softKeyboard.addEventListener('blur', () => {
-    resetKeyboardUi();
-  });
+  }
+  if (input.isAndroidProxy?.()) {
+    input.setOnSoftKeyboardStateChange?.((open) => {
+      if (open) onSoftKeyboardOpened();
+      else resetKeyboardUi();
+    });
+  } else {
+    softKeyboard.addEventListener('focus', onSoftKeyboardOpened);
+    softKeyboard.addEventListener('blur', () => {
+      resetKeyboardUi();
+    });
+  }
 
   const toggleSoftKeyboard = () => {
     input.flushPendingTap?.();

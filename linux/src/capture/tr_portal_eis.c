@@ -97,8 +97,10 @@ static void drop_device(tr_portal_session_t *ps, struct ei_device *device) {
         entry = &current->next;
     }
     for (size_t i = 0; i < TR_EIS_DEVICE_COUNT; ++i) {
-        if (ps->eis_devices[i] == device)
+        if (ps->eis_devices[i] == device) {
             ps->eis_devices[i] = ei_device_unref(ps->eis_devices[i]);
+            if (i == TR_EIS_KEYBOARD) memset(ps->eis_keys, 0, sizeof(ps->eis_keys));
+        }
     }
 }
 
@@ -282,15 +284,18 @@ int tr_portal_eis_input(tr_portal_session_t *ps, const tr_portal_stream_t *strea
         if (state > 1 || code > INT32_MAX / 120 || code < INT32_MIN / 120) return -1;
         ei_device_scroll_discrete(device, state == 1 ? code * 120 : 0, state == 0 ? code * 120 : 0);
         break;
-    case TR_PORTAL_KEYCODE:
+    case TR_PORTAL_KEYCODE: {
         if (code < 0 || code >= 256) return -1;
-        ei_device_keyboard_key(device, (uint32_t)code, state != 0);
         uint64_t bit = 1ULL << (code % 64);
+        bool down = state != 0;
         bool held = (ps->eis_keys[code / 64] & bit) != 0;
-        if (held != (state != 0)) tr_xkb_update_key(&ps->eis_xkb, (uint32_t)code, state != 0);
-        if (state) ps->eis_keys[code / 64] |= bit;
+        if (held == down) return 0;
+        ei_device_keyboard_key(device, (uint32_t)code, down);
+        tr_xkb_update_key(&ps->eis_xkb, (uint32_t)code, down);
+        if (down) ps->eis_keys[code / 64] |= bit;
         else ps->eis_keys[code / 64] &= ~bit;
         break;
+    }
     case TR_PORTAL_KEYSYM:
         return state ? send_keysym(ps, device, (uint32_t)code) : 0;
     }
@@ -305,6 +310,7 @@ void tr_portal_eis_close(tr_portal_session_t *ps) {
         if (ps->eis_devices[i]) drop_device(ps, ps->eis_devices[i]);
     }
     if (ps->eis) ps->eis = ei_unref(ps->eis);
+    memset(ps->eis_keys, 0, sizeof(ps->eis_keys));
     tr_xkb_destroy(&ps->eis_xkb);
 }
 #else

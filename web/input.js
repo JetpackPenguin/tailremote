@@ -1,5 +1,5 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
-import { canSwapCtrlCmd, createKeyCodeResolver, isClipboardShortcut, isMetaCode, modifierBits, swapCodes, swapModBits } from './input-soft-keyboard.js';
+import { canSwapCtrlCmd, createKeyCodeResolver, isAndroidTouchDevice, isClipboardShortcut, isMetaCode, modifierBits, swapCodes, swapModBits } from './input-soft-keyboard.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -186,9 +186,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     latched: new Set(),
   };
   let lastClick = { button: -1, count: 0 };
+  const isAndroidTouch = isAndroidTouchDevice(touchViewer);
   const held = new Set();
   const wireHeld = new Set();
-  const keyResolver = createKeyCodeResolver(held);
+  const keyResolver = createKeyCodeResolver(held, { androidFallback: isAndroidTouch });
   const physicalToWire = new Map();
   const metaChordKeys = new Set();
   const pendingModReleases = new Map();
@@ -569,7 +570,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (!isUnclaimedFocus(document.activeElement) || !isUnclaimedFocus(event.target)) return;
     if (connectionEl && !connectionEl.hidden) return;
     if (panelEl?.open) return;
-    if (event.type === 'keydown') stage.focus?.({ preventScroll: true });
+    if (event.type === 'keydown') {
+      if (isAndroidTouch) focusInputProxy();
+      else stage.focus?.({ preventScroll: true });
+    }
     hardwareKey(event);
   }
   stage.addEventListener('keydown', hardwareKey);
@@ -578,7 +582,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   window.addEventListener('keyup', fallbackHardwareKey);
   window.addEventListener('paste', (event) => {
     if (!onBeforePaste || !pendingPaste) return;
-    if (document.activeElement !== stage && !stage.contains(document.activeElement)) return;
+    const active = document.activeElement;
+    if (active !== stage && !stage.contains(active) && !(isAndroidTouch && active === softKeyboard)) return;
     event.preventDefault();
     pendingPaste.resolve(extractClipboardData(event.clipboardData));
   });
@@ -595,6 +600,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     openSoftKeyboard,
     closeSoftKeyboard,
     isSoftKeyboardOpen,
+    focusInputProxy,
+    isAndroidProxy,
+    setOnSoftKeyboardStateChange,
   } = installTouchInput({
     stage,
     zoom,
@@ -618,6 +626,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     releaseLatchedCodes,
     onBeforePaste,
     onRemoteClipboardAction,
+    onHardwareKey: hardwareKey,
+    onProxyBlur: () => releaseAll(),
+    isCapturingPaste: () => capturingPaste,
   });
   flushPendingTapRef = flushPendingTap;
 
@@ -663,8 +674,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   setReliableChannelCloseHandler(() => releaseAll(false));
   // Release device state on deactivation.
   window.addEventListener('blur', () => releaseAll());
-  stage.addEventListener('blur', () => {
-    if (capturingPaste) return;
+  stage.addEventListener('blur', (event) => {
+    const target = event?.relatedTarget || document.activeElement;
+    if (capturingPaste || (isAndroidTouch && (target === softKeyboard || target === stage || stage.contains?.(target)))) return;
     flushPendingTap();
     const surviving = queuedTaps.splice(0);
     releaseAll();
@@ -679,6 +691,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     openSoftKeyboard,
     closeSoftKeyboard,
     isSoftKeyboardOpen,
+    isAndroidProxy,
+    setOnSoftKeyboardStateChange,
     getAnchorClientY() {
       const { frame } = zoom;
       if (!frame) return null;

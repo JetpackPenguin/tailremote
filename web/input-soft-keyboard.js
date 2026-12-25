@@ -102,9 +102,67 @@ const imeKeyCodes = new Map([
   ['Alphanumeric', 'Lang2'],
 ]);
 
-export function createKeyCodeResolver(held) {
+export function isAndroidTouchDevice(touchViewer) {
+  return Boolean(
+    touchViewer &&
+    typeof navigator !== 'undefined' &&
+    /Android/i.test(navigator.userAgent || ''),
+  );
+}
+
+const androidControlKeyCodes = new Map([
+  ['Backspace', 'Backspace'],
+  ['Enter', 'Enter'],
+  ['Tab', 'Tab'],
+  ['Escape', 'Escape'],
+  ['Delete', 'Delete'],
+  ['ArrowUp', 'ArrowUp'],
+  ['ArrowDown', 'ArrowDown'],
+  ['ArrowLeft', 'ArrowLeft'],
+  ['ArrowRight', 'ArrowRight'],
+  ['Home', 'Home'],
+  ['End', 'End'],
+  ['PageUp', 'PageUp'],
+  ['PageDown', 'PageDown'],
+  ['Insert', 'Insert'],
+]);
+
+function androidCharToCode(key) {
+  if (/^[a-z]$/i.test(key)) return 'Key' + key.toUpperCase();
+  if (/^\d$/.test(key)) return 'Digit' + key;
+  return softUnshiftedCodes[key] || softShiftedCodes[key] || '';
+}
+
+function resolveAndroidFallbackCode(event) {
+  const key = event.key || '';
+  if (!key) return '';
+  if (key === 'Control' || key === 'Alt' || key === 'Meta') {
+    return key + (event.location === 2 ? 'Right' : 'Left');
+  }
+  const ctrl = androidControlKeyCodes.get(key);
+  if (ctrl) return ctrl;
+  if (/^F([1-9]|1[0-2])$/.test(key)) return key;
+  if (event.ctrlKey || event.altKey || event.metaKey) {
+    return androidCharToCode(key);
+  }
+  return '';
+}
+
+export function createKeyCodeResolver(held, { androidFallback = false } = {}) {
   const resolvedCodes = new Map();
   const unresolvedShifts = new Map();
+  const androidFallbackHeld = new Map();
+
+  function androidFallbackKey(event) {
+    const key = event.key || '';
+    if (key === 'Control' || key === 'Shift' || key === 'Alt' || key === 'Meta') {
+      return 'm:' + key + ':' + (event.location || 0);
+    }
+    const phys = androidCharToCode(key);
+    if (phys) return 'p:' + phys;
+    if (event.keyCode && event.keyCode !== 229) return 'c:' + event.keyCode;
+    return key ? 'k:' + key.toLowerCase() : '';
+  }
 
   function rawKeyCode(event) {
     return event.code && event.code !== 'Unidentified' ? event.code : '';
@@ -116,7 +174,10 @@ export function createKeyCodeResolver(held) {
 
   function resolveStaticCode(raw, event) {
     if (event.key === 'HangulMode') return 'Lang1';
-    return raw || imeKeyCodes.get(event.key) || '';
+    if (raw) return raw;
+    const ime = imeKeyCodes.get(event.key);
+    if (ime) return ime;
+    return androidFallback ? resolveAndroidFallbackCode(event) : '';
   }
 
   function matchesResolvedEntry(raw, event, entry) {
@@ -218,6 +279,9 @@ export function createKeyCodeResolver(held) {
     const raw = rawKeyCode(event);
     if (isUnresolvedShift(raw, event)) return true;
     if (resolveStaticCode(raw, event)) return true;
+    if (androidFallback && !raw && event.type === 'keyup' && androidFallbackHeld.has(androidFallbackKey(event))) {
+      return true;
+    }
     if (event.type !== 'keyup' && !event.repeat) return false;
     return matchesResolvedEntry(raw, event, resolvedCodes.get(raw));
   }
@@ -233,6 +297,10 @@ export function createKeyCodeResolver(held) {
       const prev = matchesResolvedEntry(raw, event, entry) ? entry.code : undefined;
       const code = event.repeat && prev ? prev : resolveStaticCode(raw, event);
       if (!code) return '';
+      if (androidFallback && !raw) {
+        const fbKey = androidFallbackKey(event);
+        if (fbKey) androidFallbackHeld.set(fbKey, code);
+      }
       if (event.repeat) {
         const fallback = matchHeldShiftFallback(code);
         if (fallback) return fallback;
@@ -251,11 +319,21 @@ export function createKeyCodeResolver(held) {
     }
     const entry = resolvedCodes.get(raw);
     let code;
-    if (matchesResolvedEntry(raw, event, entry)) {
-      code = entry.code;
-      resolvedCodes.delete(raw);
-    } else {
-      code = resolveStaticCode(raw, event);
+    if (androidFallback && !raw) {
+      const fbKey = androidFallbackKey(event);
+      if (fbKey && androidFallbackHeld.has(fbKey)) {
+        code = androidFallbackHeld.get(fbKey);
+        androidFallbackHeld.delete(fbKey);
+        if (entry?.code === code) resolvedCodes.delete(raw);
+      }
+    }
+    if (!code) {
+      if (matchesResolvedEntry(raw, event, entry)) {
+        code = entry.code;
+        resolvedCodes.delete(raw);
+      } else {
+        code = resolveStaticCode(raw, event);
+      }
     }
     if (code) {
       const fallback = matchHeldShiftFallback(code);
@@ -271,6 +349,7 @@ export function createKeyCodeResolver(held) {
   function clear() {
     resolvedCodes.clear();
     unresolvedShifts.clear();
+    androidFallbackHeld.clear();
   }
 
   return { hasResolvedKey, resolveEvent, clear };
@@ -278,6 +357,7 @@ export function createKeyCodeResolver(held) {
 
 export function installSoftKeyboard({
   stage,
+  touchViewer,
   softKeyboard,
   latched,
   modifiers,
@@ -292,10 +372,25 @@ export function installSoftKeyboard({
   releaseLatchedCodes,
   onBeforePaste,
   onRemoteClipboardAction,
+  onHardwareKey,
+  onProxyBlur,
+  isCapturingPaste,
 }) {
   const spacer = '\u200b';
+  const androidProxy = isAndroidTouchDevice(touchViewer);
   let compositionTimer = 0;
   let compositionCancelled = false;
+  let composing = false;
+  let softKbOpen = false;
+  let switchingMode = false;
+  let proxyRefocusTimer = 0;
+  let onOpenChange = null;
+
+  function setInputMode(val) {
+    if (!softKeyboard) return;
+    softKeyboard.inputMode = val;
+    softKeyboard.setAttribute?.('inputmode', val);
+  }
 
   function resetField() {
     softKeyboard.value = spacer;
@@ -304,13 +399,39 @@ export function installSoftKeyboard({
     }
   }
 
+  function focusProxy() {
+    if (!androidProxy || !softKeyboard || softKbOpen || isCapturingPaste?.()) return false;
+    const panelEl = document.getElementById?.('panel');
+    const connEl = document.getElementById?.('connection');
+    if (panelEl?.open || (connEl && !connEl.hidden)) return false;
+    if (proxyRefocusTimer) {
+      clearTimeout(proxyRefocusTimer);
+      proxyRefocusTimer = 0;
+    }
+    setInputMode('none');
+    if (document.activeElement !== softKeyboard) {
+      resetField();
+      softKeyboard.focus({ preventScroll: true });
+    }
+    return true;
+  }
+
   function cancelSoftKeyboard() {
     compositionCancelled = true;
+    composing = false;
     if (compositionTimer) {
       clearTimeout(compositionTimer);
       compositionTimer = 0;
     }
     if (softKeyboard) resetField();
+  }
+
+  if (androidProxy && softKeyboard) {
+    setInputMode('none');
+    resetField();
+    stage.addEventListener('focus', () => {
+      if (!softKbOpen && !isCapturingPaste?.()) focusProxy();
+    });
   }
 
   function flushText() {
@@ -381,6 +502,7 @@ export function installSoftKeyboard({
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('compositionstart', () => {
+    composing = true;
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('input', (event) => {
@@ -395,6 +517,7 @@ export function installSoftKeyboard({
     flushText();
   });
   softKeyboard.addEventListener('compositionend', () => {
+    composing = false;
     if (compositionCancelled) {
       resetField();
       return;
@@ -402,25 +525,107 @@ export function installSoftKeyboard({
     if (compositionTimer) clearTimeout(compositionTimer);
     compositionTimer = setTimeout(() => {
       compositionTimer = 0;
+      if (composing) return;
       if (compositionCancelled) resetField();
       else flushText();
     }, 0);
   });
-  softKeyboard.addEventListener('blur', cancelSoftKeyboard);
+  softKeyboard.addEventListener('blur', (event) => {
+    if (switchingMode) return;
+    cancelSoftKeyboard();
+    if (androidProxy) {
+      if (softKbOpen) {
+        softKbOpen = false;
+        setInputMode('none');
+        onOpenChange?.(false);
+      }
+      const target = event?.relatedTarget || document.activeElement;
+      if (target !== stage && !stage.contains?.(target) && !isCapturingPaste?.()) {
+        onProxyBlur?.(event);
+      }
+    }
+  });
+  if (androidProxy && onHardwareKey) {
+    const onProxyKey = (event) => {
+      const isModKey =
+        event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta';
+      if (event.type === 'keydown' && !isModKey) {
+        const hasShortcutMod = Boolean(event.ctrlKey || event.altKey || event.metaKey);
+        if (
+          !hasShortcutMod &&
+          (event.isComposing ||
+            composing ||
+            event.keyCode === 229 ||
+            event.key === 'Process' ||
+            event.key === 'Unidentified')
+        ) {
+          return;
+        }
+      }
+      onHardwareKey(event);
+      if (event.type === 'keydown' && !isModKey && !event.repeat && event.defaultPrevented && latched.size) {
+        clearLatched?.();
+      }
+    };
+    softKeyboard.addEventListener('keydown', onProxyKey);
+    softKeyboard.addEventListener('keyup', onProxyKey);
+  }
 
   return {
     cancelSoftKeyboard,
     openSoftKeyboard() {
       compositionCancelled = false;
+      if (androidProxy) {
+        if (proxyRefocusTimer) {
+          clearTimeout(proxyRefocusTimer);
+          proxyRefocusTimer = 0;
+        }
+        softKbOpen = true;
+        setInputMode('text');
+        resetField();
+        if (document.activeElement === softKeyboard) {
+          switchingMode = true;
+          softKeyboard.blur?.();
+          softKeyboard.focus({ preventScroll: true });
+          switchingMode = false;
+        } else {
+          softKeyboard.focus({ preventScroll: true });
+        }
+        onOpenChange?.(true);
+        return;
+      }
       resetField();
       softKeyboard.focus({ preventScroll: true });
     },
     closeSoftKeyboard() {
+      if (androidProxy) {
+        const wasOpen = softKbOpen;
+        softKbOpen = false;
+        setInputMode('none');
+        cancelSoftKeyboard();
+        if (document.activeElement === softKeyboard) {
+          switchingMode = true;
+          softKeyboard.blur?.();
+          switchingMode = false;
+          if (proxyRefocusTimer) clearTimeout(proxyRefocusTimer);
+          proxyRefocusTimer = setTimeout(() => {
+            proxyRefocusTimer = 0;
+            focusProxy();
+          }, 0);
+        }
+        if (wasOpen) onOpenChange?.(false);
+        return;
+      }
       if (document.activeElement === softKeyboard) {
         softKeyboard.blur?.();
         stage.focus({ preventScroll: true });
       }
     },
-    isSoftKeyboardOpen: () => document.activeElement === softKeyboard,
+    isSoftKeyboardOpen: () => (androidProxy ? softKbOpen : document.activeElement === softKeyboard),
+    focusInputProxy: focusProxy,
+    isAndroidProxy: () => androidProxy,
+    setOnSoftKeyboardStateChange(fn) {
+      onOpenChange = fn;
+    },
   };
 }

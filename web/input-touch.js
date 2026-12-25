@@ -32,6 +32,9 @@ export function installTouchInput({
   releaseLatchedCodes,
   onBeforePaste,
   onRemoteClipboardAction,
+  onHardwareKey,
+  onProxyBlur,
+  isCapturingPaste,
 }) {
   const { latched } = state;
   const mouseDock = document.getElementById('mouseDock');
@@ -732,6 +735,7 @@ export function installTouchInput({
 
   const softKb = installSoftKeyboard({
     stage,
+    touchViewer,
     softKeyboard,
     latched,
     modifiers,
@@ -746,6 +750,9 @@ export function installTouchInput({
     releaseLatchedCodes,
     onBeforePaste,
     onRemoteClipboardAction,
+    onHardwareKey,
+    onProxyBlur,
+    isCapturingPaste,
   });
 
   return {
