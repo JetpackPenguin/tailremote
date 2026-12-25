@@ -1,5 +1,5 @@
 #ifdef TAILREMOTE_HAS_PIPEWIRE
-#include "capture/tr_capture_pipewire.h"
+#include "capture/tr_capture_pipewire_internal.h"
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/filter.h>
 #include <stdio.h>
@@ -10,7 +10,7 @@
 void test_hdr_negotiation(void) {
     const uint32_t keys[] = {SPA_FORMAT_VIDEO_colorPrimaries, SPA_FORMAT_VIDEO_transferFunction,
         SPA_FORMAT_VIDEO_colorMatrix, SPA_FORMAT_VIDEO_colorRange};
-    const uint32_t values[] = {SPA_VIDEO_COLOR_PRIMARIES_BT2020, SPA_VIDEO_TRANSFER_SMPTE2084,
+    const uint32_t values[] = {SPA_VIDEO_COLOR_PRIMARIES_BT2020, TR_SPA_VIDEO_TRANSFER_SMPTE2084,
         SPA_VIDEO_COLOR_MATRIX_BT2020, SPA_VIDEO_COLOR_RANGE_16_235};
     for (unsigned fixed = 0; fixed < 2; fixed++) {
         for (unsigned omitted = 0; omitted <= 5; omitted++) {
@@ -47,7 +47,7 @@ void test_hdr_negotiation(void) {
                 CHECK(spa_format_video_raw_parse(filtered, &info) >= 0);
                 bool hdr = info.format == SPA_VIDEO_FORMAT_P010_10LE &&
                     info.color_primaries == SPA_VIDEO_COLOR_PRIMARIES_BT2020 &&
-                    info.transfer_function == SPA_VIDEO_TRANSFER_SMPTE2084 &&
+                    (uint32_t)info.transfer_function == TR_SPA_VIDEO_TRANSFER_SMPTE2084 &&
                     info.color_matrix == SPA_VIDEO_COLOR_MATRIX_BT2020 &&
                     info.color_range == SPA_VIDEO_COLOR_RANGE_16_235;
                 CHECK(hdr == (omitted == 5));
