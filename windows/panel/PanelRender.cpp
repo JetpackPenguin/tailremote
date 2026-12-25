@@ -237,7 +237,7 @@ void drawNineSliceShadow(ID2D1Bitmap *bmp, float x, float y, float w, float h, i
 }
 
 void drawText(const std::wstring &text, IDWriteTextFormat *fmt, float x, float y, float w, float h,
-              COLORREF color, DWRITE_TEXT_ALIGNMENT align) {
+              COLORREF color, DWRITE_TEXT_ALIGNMENT align, bool underline, bool wrap) {
     if (!fmt || text.empty() || w <= 0 || h <= 0)
         return;
     ComPtr<IDWriteTextLayout> layoutObj;
@@ -245,11 +245,16 @@ void drawText(const std::wstring &text, IDWriteTextFormat *fmt, float x, float y
         return;
     layoutObj->SetTextAlignment(align);
     layoutObj->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    layoutObj->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-    ComPtr<IDWriteInlineObject> ellipsis;
-    theme.dwFactory->CreateEllipsisTrimmingSign(fmt, &ellipsis);
-    layoutObj->SetTrimming(&trim, ellipsis.Get());
+    layoutObj->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (underline) {
+        layoutObj->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, UINT32(text.size())});
+    }
+    if (!wrap) {
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        ComPtr<IDWriteInlineObject> ellipsis;
+        theme.dwFactory->CreateEllipsisTrimmingSign(fmt, &ellipsis);
+        layoutObj->SetTrimming(&trim, ellipsis.Get());
+    }
     auto br = makeBrush(color);
     theme.drawingTarget()->DrawTextLayout(D2D1::Point2F(x, y), layoutObj.Get(), br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
@@ -264,6 +269,18 @@ float measureTextWidth(const std::wstring &text, IDWriteTextFormat *fmt) {
     DWRITE_TEXT_METRICS m{};
     layoutObj->GetMetrics(&m);
     return m.widthIncludingTrailingWhitespace;
+}
+
+float measureWrappedTextHeight(const std::wstring &text, IDWriteTextFormat *fmt, float maxWidth) {
+    if (!fmt || text.empty() || maxWidth <= 0.0f)
+        return 0.0f;
+    ComPtr<IDWriteTextLayout> layoutObj;
+    if (FAILED(theme.dwFactory->CreateTextLayout(text.c_str(), UINT32(text.size()), fmt, maxWidth, 1000.0f, &layoutObj)))
+        return 0.0f;
+    layoutObj->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    DWRITE_TEXT_METRICS m{};
+    layoutObj->GetMetrics(&m);
+    return m.height;
 }
 
 ComPtr<ID2D1StrokeStyle> roundStroke() {

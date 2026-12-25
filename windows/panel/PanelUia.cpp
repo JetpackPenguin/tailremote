@@ -77,6 +77,7 @@ std::wstring nameFor(int id) {
 
 long controlTypeFor(int id) {
     if (id == TabTailscale || id == TabDirect) return UIA_TabItemControlTypeId;
+    if (id == TsGetTailscale) return UIA_HyperlinkControlTypeId;
     if (isToggleId(id)) return UIA_CheckBoxControlTypeId;
     return UIA_ButtonControlTypeId;
 }

@@ -212,6 +212,8 @@ void tr_panel_preferred_size(const tr_panel_state_t *st, int *out_w, int *out_h)
     int share_h = TR_QR_SIZE + 2 * TR_CARD_PAD;
     if (st && st->share_tab == TR_TAB_DIRECT) {
         share_h = st->direct_enabled ? (67 + TR_CARD_PAD + TR_QR_SIZE + TR_CARD_PAD) : 72;
+    } else if (st && tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) {
+        share_h = 72;
     }
     int peers_y = 80 + share_h + 18 + 24;
     int peers_h = 72;
@@ -227,7 +229,7 @@ void tr_panel_preferred_size(const tr_panel_state_t *st, int *out_w, int *out_h)
     if (out_h) *out_h = h;
 }
 
-void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout_t *l) {
+void tr_panel_compute_layout(const tr_gfx_t *g, int w, int h, const tr_panel_state_t *st, tr_layout_t *l) {
     memset(l, 0, sizeof(*l));
     l->width = w;
     l->height = h;
@@ -271,6 +273,8 @@ void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout
     if (st && st->share_tab == TR_TAB_DIRECT) {
         /* Divider at y + 66.5 (bottom 67.0); QR zone below has exact 16px top/bottom/right around 88px QR */
         share_h = st->direct_enabled ? (67.0 + pad + qr_sz + pad) : 72.0;
+    } else if (st && tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) {
+        share_h = 72.0;
     }
     l->share_card = (tr_rect_t){ ox + m, share_y, cw, share_h };
 
@@ -281,12 +285,48 @@ void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout
         qr_sz, qr_sz
     };
     double ai_btn_w = (st && st->has_ai_cli) ? 122.0 : 158.0;
-    bool ts_ai_action = st && tr_panel_tailscale_action(st) == TR_HIT_AI_FIX;
-    l->copy_btn = (tr_rect_t){
-        l->share_card.x + pad,
-        l->share_card.y + 70.0,
-        ts_ai_action ? ai_btn_w : 122.0, 34.0
-    };
+    tr_hit_kind_t ts_action = st ? tr_panel_tailscale_action(st) : TR_HIT_COPY_BTN;
+    if (ts_action == TR_HIT_GET_TAILSCALE) {
+        const tr_text_style_t f_hint = {
+            "Inter, Sans", 12.0, TR_PANGO_WEIGHT_NORMAL, TR_PANGO_ALIGN_LEFT, TR_PANGO_ELLIPSIZE_END
+        };
+        double text_x = l->share_card.x + pad + 52.0;
+        double text_w = (l->share_card.x + l->share_card.w - pad) - text_x;
+        double prefix_w = 132.0, prefix_h = 15.0;
+        double gap = 4.0;
+        double link_w = 74.0, link_h = 15.0;
+        if (g && g->image_surface_create && g->create) {
+            cairo_surface_t *surf = g->image_surface_create(TR_CAIRO_FORMAT_ARGB32, 1, 1);
+            if (surf) {
+                cairo_t *cr = g->create(surf);
+                if (cr) {
+                    double prefix_sp_w = 0.0, prefix_sp_h = 0.0;
+                    tr_panel_measure_text(g, cr, "Tailscale isn't installed.", &f_hint, text_w, &prefix_w, &prefix_h);
+                    tr_panel_measure_text(g, cr, "Tailscale isn't installed. ", &f_hint, text_w, &prefix_sp_w, &prefix_sp_h);
+                    gap = (prefix_sp_w > prefix_w + 1.0) ? (prefix_sp_w - prefix_w) : 4.0;
+                    double link_max_w = text_w - prefix_w - gap;
+                    if (link_max_w < 40.0) link_max_w = 40.0;
+                    tr_panel_measure_text(g, cr, "Get Tailscale", &f_hint, link_max_w, &link_w, &link_h);
+                    g->destroy(cr);
+                }
+                g->surface_destroy(surf);
+            }
+        }
+        l->ts_link_prefix_w = prefix_w;
+        l->ts_link_text_h = link_h;
+        l->copy_btn = (tr_rect_t){
+            text_x + prefix_w + gap,
+            l->share_card.y + 37.0,
+            link_w + 2.0,
+            18.0
+        };
+    } else {
+        l->copy_btn = (tr_rect_t){
+            l->share_card.x + pad,
+            l->share_card.y + 70.0,
+            (ts_action == TR_HIT_AI_FIX) ? ai_btn_w : 122.0, 34.0
+        };
+    }
 
     /* Direct Network (LAN / VPN) Share Card controls */
     l->direct_toggle = (tr_rect_t){

@@ -261,6 +261,8 @@ typedef struct {
     /* Tailscale tab controls */
     tr_rect_t qr_badge;
     tr_rect_t copy_btn;
+    double ts_link_prefix_w;
+    double ts_link_text_h;
     /* Direct Network (LAN / VPN) tab controls */
     tr_rect_t direct_toggle;
     tr_rect_t direct_port_pill;
@@ -296,7 +298,7 @@ tr_rgba_t tr_panel_pick_wcag_button_fg(tr_rgba_t button_bg);
 void tr_panel_build_palette(const tr_omarchy_theme_t *theme, tr_palette_t *p);
 int tr_panel_compute_shadow_pad(bool compositor_sized, bool server_decorations, bool is_omarchy_hypr);
 void tr_panel_preferred_size(const tr_panel_state_t *st, int *out_w, int *out_h);
-void tr_panel_compute_layout(int w, int h, const tr_panel_state_t *st, tr_layout_t *l);
+void tr_panel_compute_layout(const tr_gfx_t *g, int w, int h, const tr_panel_state_t *st, tr_layout_t *l);
 tr_rect_t tr_panel_peer_row_rect(const tr_layout_t *l, size_t idx, double scroll_y);
 tr_rect_t tr_panel_peer_action_btn_rect(const tr_rect_t *row);
 tr_rect_t tr_panel_peer_name_hit_rect(const tr_rect_t *row, const tr_rect_t *btn);

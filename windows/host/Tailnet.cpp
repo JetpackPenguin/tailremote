@@ -72,7 +72,7 @@ bool tailscale(std::wstring args, std::string& output, std::string& err, Tailnet
     };
     auto exe = resolveTailscaleExe();
     if (exe.empty())
-        return fail(TailnetErrKind::Fatal, "Install Tailscale for Windows");
+        return fail(TailnetErrKind::Fatal, "Tailscale isn't installed.");
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     Handle reader, writer;
     if (!CreatePipe(&reader.h, &writer.h, &sa, 0))

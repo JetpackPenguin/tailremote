@@ -164,8 +164,9 @@ void fillGradientButton(float x, float y, float w, float h, float r, COLORREF to
 void ensureShadows();
 void drawNineSliceShadow(ID2D1Bitmap *bmp, float x, float y, float w, float h, int cornerPx, int blurPx, float yOff);
 void drawText(const std::wstring &text, IDWriteTextFormat *fmt, float x, float y, float w, float h, COLORREF color,
-              DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING);
+              DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool underline = false, bool wrap = false);
 float measureTextWidth(const std::wstring &text, IDWriteTextFormat *fmt);
+float measureWrappedTextHeight(const std::wstring &text, IDWriteTextFormat *fmt, float maxWidth);
 void updateQrFont(HWND popup);
 ComPtr<ID2D1StrokeStyle> roundStroke();
 void drawBrandIcon(float x, float y, float w, float h);

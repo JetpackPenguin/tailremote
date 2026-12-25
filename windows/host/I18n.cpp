@@ -129,6 +129,7 @@ constexpr char kEnBlob[] =
     "Enable HTTPS Certificates in Tailscale Admin\0"
     "Open Console\0"
     "Get Tailscale\0"
+    "Tailscale isn’t installed.\0"
     "Copy for AI\0"
     "Copied · Paste to AI\0"
     "Offline\0"

@@ -147,7 +147,7 @@ int tr_panel_render_preview(const tr_panel_config_t *cfg) {
     }
 
     tr_layout_t layout;
-    tr_panel_compute_layout(w, h, &st, &layout);
+    tr_panel_compute_layout(&gfx, w, h, &st, &layout);
 
     int surf_w = w + 2 * st.shadow_pad;
     int surf_h = h + 2 * st.shadow_pad;
@@ -226,7 +226,7 @@ static void fuzz_check_body_scroll(tr_wl_panel_t *p) {
         p->state.share_tab = mode == 0 ? TR_TAB_TAILSCALE : TR_TAB_DIRECT;
         p->state.direct_enabled = mode == 2;
         tr_panel_update_direct_url_and_qr(&p->state);
-        tr_panel_compute_layout(p->width, p->height, &p->state, &p->layout);
+        tr_panel_compute_layout(&p->gfx, p->width, p->height, &p->state, &p->layout);
         tr_layout_t *l = &p->layout;
         double max_sc = tr_panel_max_content_scroll(l);
         SCROLL_CHECK(max_sc > 64.0);
@@ -319,7 +319,7 @@ static void fuzz_check_body_scroll(tr_wl_panel_t *p) {
                 SCROLL_CHECK(memcmp(buf, p->state.port_buf, sizeof(buf)) == 0);
                 p->state.direct_enabled = true;
                 tr_panel_update_direct_url_and_qr(&p->state);
-                tr_panel_compute_layout(p->width, p->height, &p->state, l);
+                tr_panel_compute_layout(&p->gfx, p->width, p->height, &p->state, l);
             }
         }
         for (int frame = 0; frame < 5; ++frame) {

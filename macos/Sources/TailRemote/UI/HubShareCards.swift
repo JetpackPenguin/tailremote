@@ -325,7 +325,7 @@ final class TailscaleShareCard {
     }
 
     private let deviceNameLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
-    private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
+    private let subtitleLabel = InlineLinkLabel(size: 12.5)
     private let tailscaleActionButton = ModernButton(variant: .secondary, compact: true)
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
     private let copyButton = ModernButton(variant: .primary, compact: false)
@@ -342,7 +342,6 @@ final class TailscaleShareCard {
         )
         view.translatesAutoresizingMaskIntoConstraints = false
         deviceNameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let titleStack = HubTheme.makeStack([deviceNameLabel, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
         let headerRow = HubTheme.makeStack([iconBadge.view, titleStack], orientation: .horizontal, alignment: .centerY, spacing: 12)
@@ -364,29 +363,30 @@ final class TailscaleShareCard {
         deviceNameLabel.stringValue = state.deviceName
         if let error = state.networkError {
             let tunRequired = error == TSAccess.AccessError.tunRequired.errorDescription
-            if notInstalled {
-                subtitleLabel.stringValue = lang.t("tailscale.notInstalled")
+            if notInstalled, let downloadURL = URL(string: "https://tailscale.com/download/mac") {
+                subtitleLabel.setInlineLink(
+                    prefix: lang.t("tailscale.notInstalled"),
+                    prefixColor: .systemOrange,
+                    linkText: lang.t("tailscale.getTailscale"),
+                    url: downloadURL
+                )
             } else if httpsRequired {
-                subtitleLabel.stringValue = lang.t("tailscale.httpsRequired")
+                subtitleLabel.setPlainText(lang.t("tailscale.httpsRequired"), color: .systemOrange)
             } else {
-                subtitleLabel.stringValue = tunRequired ? lang.t("tailscale.tunRequired") : (showAI ? lang.t("ai.tailscaleFailed") : error)
+                let text = tunRequired ? lang.t("tailscale.tunRequired") : (showAI ? lang.t("ai.tailscaleFailed") : error)
+                subtitleLabel.setPlainText(text, color: .systemOrange)
             }
-            subtitleLabel.textColor = .systemOrange
         } else if state.remoteURL != nil {
-            subtitleLabel.stringValue = lang.t("share.scanOrCopy")
-            subtitleLabel.textColor = .secondaryLabelColor
+            subtitleLabel.setPlainText(lang.t("share.scanOrCopy"), color: .secondaryLabelColor)
         } else {
-            subtitleLabel.stringValue = lang.t("share.connecting")
-            subtitleLabel.textColor = .secondaryLabelColor
+            subtitleLabel.setPlainText(lang.t("share.connecting"), color: .secondaryLabelColor)
         }
 
-        tailscaleActionButton.isHidden = !httpsRequired && !notInstalled
-        if !tailscaleActionButton.isHidden {
-            let title = lang.t(notInstalled ? "tailscale.getTailscale" : "tailscale.openConsole")
-            let address = notInstalled ? "https://tailscale.com/download/mac" : "https://login.tailscale.com/admin/dns"
-            tailscaleActionButton.configure(title: title, leadingSymbol: "arrow.up.right")
+        tailscaleActionButton.isHidden = !httpsRequired
+        if httpsRequired {
+            tailscaleActionButton.configure(title: lang.t("tailscale.openConsole"), leadingSymbol: "arrow.up.right")
             tailscaleActionButton.onClick = {
-                if let url = URL(string: address) {
+                if let url = URL(string: "https://login.tailscale.com/admin/dns") {
                     NSWorkspace.shared.open(url)
                 }
             }

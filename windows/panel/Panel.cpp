@@ -263,7 +263,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         if (LOWORD(b) == HTCLIENT) {
             POINT pt{};
             if (GetCursorPos(&pt) && ScreenToClient(w, &pt) &&
-                (hitPeerRelay(pt) >= 0 || hitPeerName(pt) >= 0)) {
+                (hitPeerRelay(pt) >= 0 || hitPeerName(pt) >= 0 || hitControl(pt) == TsGetTailscale)) {
                 SetCursor(LoadCursorW(nullptr, IDC_HAND));
                 return TRUE;
             }
@@ -322,12 +322,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             colors();
             fonts();
             layout();
+            startCardAnimation();
             RedrawWindow(w, nullptr, nullptr, RDW_INVALIDATE);
         }
         break;
     case WM_SIZE:
         if (a != SIZE_MINIMIZED && LOWORD(b) > 0 && HIWORD(b) > 0) {
             layout();
+            startCardAnimation();
             if (IsWindowVisible(w))
                 RedrawWindow(w, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         }

@@ -26,7 +26,9 @@ static void drawControl(int id) {
         COLORREF col = id == HostLabel || id == DirectTitle ? ink
                        : isErrHint                                                         ? warnOrange
                                                                                            : muted;
-        drawText(controls[id].text, fmt, 0.0f, 0.0f, float(bw), float(bh), col);
+        bool wrapHint = (id == HintLabel && bh > px(22));
+        drawText(controls[id].text, fmt, 0.0f, 0.0f, float(bw), float(bh), col,
+                 DWRITE_TEXT_ALIGNMENT_LEADING, false, wrapHint);
     } else if (id == TabTailscale || id == TabDirect) {
         bool isTs = (id == TabTailscale);
         bool selected = (isTs && shareTab == ShareTab::Tailscale) || (!isTs && shareTab == ShareTab::Direct);
@@ -74,7 +76,7 @@ static void drawControl(int id) {
                         sw, st.Get());
         rt->DrawLine(D2D1::Point2F(cx, cy + pxf(2.0f)), D2D1::Point2F(cx + pxf(3.4f), cy - pxf(1.6f)), br.Get(),
                         sw, st.Get());
-    } else if (id == TsOpenConsole || id == TsGetTailscale) {
+    } else if (id == TsOpenConsole) {
         COLORREF fill = pressed ? (darkMode ? RGB(48, 64, 92) : RGB(220, 232, 255))
                         : hot   ? (darkMode ? RGB(44, 58, 82) : RGB(228, 238, 255))
                                 : tint;
@@ -88,6 +90,10 @@ static void drawControl(int id) {
         COLORREF fg = hot ? theme.accentHover : accent;
         drawText(name, fmtSemiBold.Get(), startX, 0.0f, tw + pxf(2.0f), float(bh), fg);
         drawArrowUpRight(startX + tw + gap + arrowW * 0.5f, float(bh) * 0.5f, fg);
+    } else if (id == TsGetTailscale) {
+        COLORREF fg = (hot || pressed) ? theme.accentHover : accent;
+        drawText(controls[id].text, fmtRegular.Get(), 0.0f, 0.0f, float(bw), float(bh), fg,
+                 DWRITE_TEXT_ALIGNMENT_LEADING, hot || pressed, bh > px(22));
     } else if (id == TsCopyAiBtn || id == DirCopyAiBtn) {
         const bool isCopied = (id == TsCopyAiBtn) ? tsAiCopied : dirAiCopied;
         COLORREF fill = isCopied ? goodPill

@@ -9,7 +9,7 @@ static const char *friendly_ts_subtitle(const tr_panel_state_t *st) {
     const char *e = st->network_error;
     if (e[0]) {
         if (strstr(e, "NeedsLogin") || strstr(e, "login")) return "Tailscale needs sign-in";
-        if (tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) return "Tailscale isn't installed";
+        if (tr_panel_tailscale_action(st) == TR_HIT_GET_TAILSCALE) return "Tailscale isn't installed.";
         if (strstr(e, "not running") || strstr(e, "stopped") || strstr(e, "Stopped"))
             return "Tailscale isn't running";
         return "Tailscale needs attention";
@@ -167,22 +167,37 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
                                           pal->accent_bg, tr_panel_rgba_make(0, 0, 0, 0), 0.0);
         tr_panel_draw_icon_device(g, cr, badge_x + 20.0, badge_y + 20.0, true, pal->accent_icon);
 
+        bool ts_ready = (st->url[0] != '\0' && st->network_error[0] == '\0');
+        tr_hit_kind_t btn_hit = tr_panel_tailscale_action(st);
         double text_x = badge_x + 52.0;
-        double text_w = l->qr_badge.x - text_x - 14.0;
+        double text_w = st->qr_valid
+            ? (l->qr_badge.x - text_x - 14.0)
+            : (l->share_card.x + l->share_card.w - (double)TR_CARD_PAD - text_x);
         tr_panel_draw_text_box(g, cr, st->hostname, text_x, l->share_card.y + 15.0,
                                text_w, 22.0, &f_host, pal->fg);
 
-        bool ts_ready = (st->url[0] != '\0' && st->network_error[0] == '\0');
         const char *hint_txt = friendly_ts_subtitle(st);
         tr_rgba_t hint_col = ts_ready ? pal->fg_secondary : pal->warning;
-        tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
-                               text_w, 18.0, &f_hint, hint_col);
-
-        tr_hit_kind_t btn_hit = tr_panel_tailscale_action(st);
         if (btn_hit == TR_HIT_GET_TAILSCALE) {
-            tr_panel_draw_secondary_btn(g, cr, l->copy_btn, "Get Tailscale", false,
-                                        hovered.kind == btn_hit, pressed.kind == btn_hit, &f_pbtn, pal);
+            const char *link_txt = "Get Tailscale";
+            double prefix_w = l->ts_link_prefix_w > 0.0 ? l->ts_link_prefix_w : (l->copy_btn.x - text_x - 4.0);
+            double link_h = l->ts_link_text_h > 0.0 ? l->ts_link_text_h : 15.0;
+            tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
+                                   prefix_w + 2.0, 18.0, &f_hint, hint_col);
+            bool link_hot = (hovered.kind == TR_HIT_GET_TAILSCALE);
+            bool link_prs = (pressed.kind == TR_HIT_GET_TAILSCALE);
+            tr_rgba_t link_col = link_prs ? pal->accent_press
+                               : link_hot ? pal->accent_hover
+                                          : pal->accent_icon;
+            tr_panel_draw_text_box(g, cr, link_txt, l->copy_btn.x, l->copy_btn.y,
+                                   l->copy_btn.w, l->copy_btn.h, &f_hint, link_col);
+            if (link_hot || link_prs) {
+                double ul_y = floor(l->copy_btn.y + (l->copy_btn.h + link_h) * 0.5) - 0.5;
+                tr_panel_draw_hline(g, cr, l->copy_btn.x, l->copy_btn.x + l->copy_btn.w - 2.0, ul_y, link_col);
+            }
         } else {
+            tr_panel_draw_text_box(g, cr, hint_txt, text_x, l->share_card.y + 37.0,
+                                   text_w, 18.0, &f_hint, hint_col);
             tr_panel_draw_share_action_btn(g, cr, l->copy_btn, &f_btn, pal, ts_ready,
                                            ts_ready && (now_ms < st->copied_until_ms),
                                            st->has_ai_cli, hovered.kind == btn_hit, pressed.kind == btn_hit);

@@ -256,7 +256,7 @@ void tr_panel_relayout(tr_wl_panel_t *p) {
                                                       p->is_hypr_session);
     if (p->width != p->layout.width || p->height != p->layout.height)
         p->scroll_dragging = false;
-    tr_panel_compute_layout(p->width, p->height, &p->state, &p->layout);
+    tr_panel_compute_layout(&p->gfx, p->width, p->height, &p->state, &p->layout);
     double max_sc = tr_panel_max_content_scroll(&p->layout);
     if (p->scroll_y > max_sc) p->scroll_y = max_sc;
     if (max_sc <= 0.0 || p->state.update_sheet_open) p->scroll_dragging = false;

@@ -376,7 +376,7 @@ bool tr_panel_wayland_create_window(tr_wl_panel_t *p) {
                                                       p->state.server_decorations,
                                                       p->is_hypr_session);
     if (p->layout.width != p->width || p->layout.height != p->height) {
-        tr_panel_compute_layout(p->width, p->height, &p->state, &p->layout);
+        tr_panel_compute_layout(&p->gfx, p->width, p->height, &p->state, &p->layout);
     }
 
     if (p->decoration_mgr) {
@@ -507,7 +507,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     }
     tr_panel_apply_preview_update_sheet(&p.state, p.cfg.preview_update_sheet);
     tr_panel_preferred_size(&p.state, &p.width, &p.height);
-    tr_panel_compute_layout(p.width, p.height, &p.state, &p.layout);
+    tr_panel_compute_layout(&p.gfx, p.width, p.height, &p.state, &p.layout);
     p.last_refresh_ms = tr_panel_monotonic_ms();
     if (p.cfg.fuzz_steps == 0) {
         tr_panel_start_refresh_async(&p);
