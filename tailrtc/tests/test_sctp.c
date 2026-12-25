@@ -2,6 +2,7 @@
 
 void test_sctp_input_loss_reorder_soak(void);
 void test_sctp_bidirectional_loss_recovery(void);
+void test_abort_vtag_validation(void);
 void test_pr_sctp_and_dual_channel(void);
 void test_pr_sctp_ooo_and_forward_tsn_edge_cases(void);
 
@@ -598,6 +599,7 @@ int main(void)
 
     test_sctp_input_loss_reorder_soak();
     test_sctp_bidirectional_loss_recovery();
+    test_abort_vtag_validation();
     test_interactive_immediate_sack();
     test_cookie_echo_adversarial();
     test_fragment_mismatch_sack_hb_and_tsn_wrap();
