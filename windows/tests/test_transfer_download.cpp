@@ -27,6 +27,15 @@ std::wstring makeTempDir(const wchar_t* tag) {
         std::wstring(L"tr-dl-test-") + tag + L"-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
             std::to_wstring(GetTickCount64()));
     tv::fs::createDirectories(base);
+    DWORD longLen = GetLongPathNameW(base.c_str(), nullptr, 0);
+    if (longLen > 1) {
+        std::wstring expanded(longLen, L'\0');
+        DWORD copied = GetLongPathNameW(base.c_str(), expanded.data(), longLen);
+        if (copied > 0 && copied < longLen) {
+            expanded.resize(copied);
+            return expanded;
+        }
+    }
     return base;
 }
 

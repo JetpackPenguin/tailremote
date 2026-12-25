@@ -249,6 +249,7 @@ if(TAILREMOTE_BUILD_TESTS)
   add_executable(test_lzma_bcj tests/test_lzma_bcj.cpp installer/LzmaBcj.c)
   set_target_properties(test_lzma_bcj PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
   add_test(NAME test_lzma_bcj COMMAND test_lzma_bcj)
+  set(Python3_FIND_STRATEGY LOCATION)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME test_package_payload COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_package_payload.py" $<TARGET_FILE:test_lzma_bcj>)

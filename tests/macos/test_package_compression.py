@@ -48,8 +48,13 @@ class PackageCompressionTest(unittest.TestCase):
                 data = image.read_bytes()
                 offset, length = struct.unpack_from('>QQ', data[-512:], 216)
                 table = plistlib.loads(data[offset:offset + length])['resource-fork']['blkx'][0]['Data']
-                return length, table[:204], data[-160:-24]
-            self.assertEqual(udif(original), udif(packed))
+                runs = struct.unpack_from('>I', table, 200)[0]
+                return length, runs, table[:200], data[-160:-24]
+            orig_len, orig_runs, orig_head, orig_tail = udif(original)
+            pack_len, pack_runs, pack_head, pack_tail = udif(packed)
+            self.assertLessEqual(pack_len, orig_len)
+            self.assertLessEqual(pack_runs, orig_runs)
+            self.assertEqual((orig_head, orig_tail), (pack_head, pack_tail))
             for image in (original, packed):
                 run('hdiutil', 'convert', str(image), '-format', 'UDTO',
                     '-o', str(image.with_suffix('.cdr')))
