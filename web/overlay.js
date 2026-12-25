@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, readStorage, removeStorage, writeStorage } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, localizeError, t } from './i18n.js';
 import { formatNetworkPath, initConnectionAuth } from './panels.js';
@@ -192,8 +192,9 @@ export function initOverlay({
   let terminalUpdate = false;
   let initialVersion;
   let expectedVersion;
-  let completedUpdateVersion = sessionStorage.getItem('tailremote-updated-version');
-  sessionStorage.removeItem('tailremote-updated-version');
+  const UPDATED_VERSION_KEY = 'tailremote-updated-version';
+  let completedUpdateVersion = readStorage('sessionStorage', UPDATED_VERSION_KEY);
+  removeStorage('sessionStorage', UPDATED_VERSION_KEY);
   let updatePollTimer;
   let updatePollGeneration = 0;
   let hudTimer;
@@ -262,12 +263,12 @@ export function initOverlay({
     if (hostUpdating || terminalUpdate) {
       if (update?.available && (!expectedVersion || update.available.localeCompare(expectedVersion, undefined, { numeric: true }) > 0)) {
         expectedVersion = update.available;
-        sessionStorage.setItem('tailremote-updated-version', expectedVersion);
+        writeStorage('sessionStorage', UPDATED_VERSION_KEY, expectedVersion);
       }
       const runningVersion = update?.current;
       if (runningVersion && ((initialVersion && runningVersion !== initialVersion) ||
           (expectedVersion && runningVersion.localeCompare(expectedVersion, undefined, { numeric: true }) >= 0))) {
-        sessionStorage.setItem('tailremote-updated-version', runningVersion);
+        writeStorage('sessionStorage', UPDATED_VERSION_KEY, runningVersion);
         location.reload();
         return true;
       }
@@ -278,7 +279,7 @@ export function initOverlay({
       hostUpdating = false;
       ++updatePollGeneration;
       clearTimeout(updatePollTimer);
-      sessionStorage.removeItem('tailremote-updated-version');
+      removeStorage('sessionStorage', UPDATED_VERSION_KEY);
       completedUpdateVersion = null;
       const session = getCurrent();
       if (session?.pc.connectionState === 'connected') {
@@ -296,7 +297,7 @@ export function initOverlay({
     if (hostUpdating || (!installing && (!update?.launching || terminalUpdate))) return;
     terminalUpdate = !installing;
     panels.closePanel();
-    sessionStorage.setItem('tailremote-updated-version', update.available || '');
+    writeStorage('sessionStorage', UPDATED_VERSION_KEY, update.available || '');
     if (installing) {
       showConnection(t('update.reconnectingTitle', { version: update.available || '' }));
       hostUpdating = true;

@@ -1,5 +1,6 @@
 """Session capability checks in headless Chrome."""
 
+import copy
 import re
 import time
 
@@ -230,3 +231,177 @@ def run_data_saver_offer_check(
         except Exception:
             pass
         cdp.close()
+
+
+def run_unavailable_storage_check(
+    ws_url: str, url: str, status_state: dict, offer_requests: list
+) -> None:
+    saved_status = copy.deepcopy(status_state)
+    two_displays = [
+        {
+            "id": "disp-1",
+            "name": "Primary Display",
+            "width": 1920,
+            "height": 1080,
+            "pixelWidth": 1920,
+            "pixelHeight": 1080,
+            "refreshRate": 60,
+            "primary": True,
+            "isPrimary": True,
+            "isVirtual": False,
+        },
+        {
+            "id": "disp-2",
+            "name": "Second Display",
+            "width": 1920,
+            "height": 1080,
+            "pixelWidth": 1920,
+            "pixelHeight": 1080,
+            "refreshRate": 60,
+            "primary": False,
+            "isPrimary": False,
+            "isVirtual": False,
+        },
+    ]
+    modes = [
+        (
+            "throwing_getters",
+            """
+              const deny = () => { throw new DOMException('blocked', 'SecurityError'); };
+              Object.defineProperty(window, 'localStorage', { configurable: true, get: deny });
+              Object.defineProperty(window, 'sessionStorage', { configurable: true, get: deny });
+              RTCPeerConnection.prototype.setRemoteDescription = async () => {};
+            """,
+        ),
+        (
+            "throwing_methods",
+            """
+              const failStore = {
+                getItem() { throw new DOMException('denied', 'SecurityError'); },
+                setItem() { throw new DOMException('quota', 'QuotaExceededError'); },
+                removeItem() { throw new DOMException('denied', 'SecurityError'); },
+              };
+              Object.defineProperty(window, 'localStorage', { configurable: true, value: failStore });
+              Object.defineProperty(window, 'sessionStorage', { configurable: true, value: failStore });
+              RTCPeerConnection.prototype.setRemoteDescription = async () => {};
+            """,
+        ),
+    ]
+    try:
+        for mode_name, inject_src in modes:
+            status_state.clear()
+            status_state.update({
+                **copy.deepcopy(saved_status),
+                "displays": copy.deepcopy(two_displays),
+                "update": {"current": "2.4.0", "state": "idle"},
+            })
+            cdp = CDPClient(ws_url, timeout=15, handshake_timeout=15)
+            target, session = open_cdp_target(cdp)
+            diag = Diagnostics()
+            cdp.on_event(diag.handle_event)
+            try:
+                cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": inject_src}, session_id=session)
+                offers_before = len(offer_requests)
+                cdp.call("Page.navigate", {"url": url}, session_id=session)
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and len(offer_requests) <= offers_before:
+                    time.sleep(0.05)
+                if len(offer_requests) <= offers_before:
+                    raise RuntimeError(f"{mode_name}: unavailable-storage startup did not reach /api/offer")
+
+                initial_path = cdp.evaluate("location.pathname", session)
+                if initial_path != "/display/disp-1":
+                    raise RuntimeError(f"{mode_name}: expected /display/disp-1, got {initial_path!r}")
+
+                pin_seq = cdp.evaluate(
+                    """(() => {
+                      const btn = document.getElementById('pinBarButton');
+                      if (!btn) return null;
+                      const a = btn.getAttribute('aria-pressed');
+                      btn.click();
+                      const b = btn.getAttribute('aria-pressed');
+                      btn.click();
+                      const c = btn.getAttribute('aria-pressed');
+                      return [a, b, c];
+                    })()""",
+                    session,
+                )
+                if pin_seq != ["false", "true", "false"]:
+                    raise RuntimeError(f"{mode_name}: pin toggle failed: {pin_seq!r}")
+
+                offers_before_switch = len(offer_requests)
+                cdp.evaluate(
+                    """(() => {
+                      const second = document.querySelector('.disp-item[data-display-id="disp-2"]');
+                      if (!second) throw new Error('second display button missing');
+                      second.click();
+                    })()""",
+                    session,
+                )
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and len(offer_requests) <= offers_before_switch:
+                    time.sleep(0.05)
+                switched_path = cdp.evaluate("location.pathname", session)
+                if switched_path != "/display/disp-2":
+                    raise RuntimeError(f"{mode_name}: display switch failed: {switched_path!r}")
+
+                status_state["update"] = {"current": "2.4.0", "available": "2.5.0", "state": "installing"}
+                cdp.evaluate("document.getElementById('reconnect').click()", session)
+                installing_ok = False
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    snap = cdp.evaluate(
+                        """(() => {
+                          const conn = document.getElementById('connection');
+                          const sub = document.getElementById('connectionSub');
+                          return {
+                            visible: Boolean(conn && !conn.hidden),
+                            text: conn?.textContent || '',
+                            subVisible: Boolean(sub && !sub.hidden && sub.textContent.trim()),
+                          };
+                        })()""",
+                        session,
+                    )
+                    if snap and snap["visible"] and snap["subVisible"] and "2.5.0" in snap["text"]:
+                        installing_ok = True
+                        break
+                    time.sleep(0.05)
+                if not installing_ok:
+                    raise RuntimeError(f"{mode_name}: host update installing overlay did not appear")
+
+                status_state["update"] = {"current": "2.4.0", "state": "error", "error": "simulated"}
+                error_toast_ok = False
+                deadline = time.monotonic() + 6.0
+                while time.monotonic() < deadline:
+                    toast_snap = cdp.evaluate(
+                        """(() => {
+                          const toast = document.getElementById('transferToast');
+                          const text = document.getElementById('transferToastText')?.textContent || '';
+                          return { visible: Boolean(toast && !toast.hidden), text };
+                        })()""",
+                        session,
+                    )
+                    if toast_snap and toast_snap["visible"] and "simulated" in toast_snap["text"]:
+                        error_toast_ok = True
+                        break
+                    time.sleep(0.05)
+                if not error_toast_ok:
+                    raise RuntimeError(f"{mode_name}: host update error toast did not appear")
+
+                with diag.lock:
+                    errors = (
+                        [f"console.error: {e}" for e in diag.console_errors]
+                        + [f"pageerror: {e}" for e in diag.page_errors]
+                        + [f"http: {e}" for e in diag.http_errors]
+                    )
+                if errors:
+                    raise RuntimeError(f"{mode_name}: unavailable-storage browser errors: {errors!r}")
+            finally:
+                try:
+                    cdp.call("Target.closeTarget", {"targetId": target})
+                except Exception:
+                    pass
+                cdp.close()
+    finally:
+        status_state.clear()
+        status_state.update(saved_status)
