@@ -34,6 +34,9 @@ struct tr_audio {
     size_t accum_frames;
     tr_media_audio_clock_t clock;
     int64_t frame_pts_us;
+    int64_t last_sent_pts_us;
+    int clock_anchored;
+    int has_sent;
     bool running;
 
 #ifdef TAILREMOTE_HAS_PIPEWIRE
@@ -98,11 +101,13 @@ static void on_stream_process(void *userdata) {
     const struct spa_meta_header *header = spa_buffer_find_meta_data(
         buf, SPA_META_Header, sizeof(struct spa_meta_header));
     const bool discontinuity = header && (header->flags & SPA_META_HEADER_FLAG_DISCONT);
-    if (discontinuity) audio->accum_frames = 0;
-    if ((header && header->pts >= 0) || discontinuity ||
-        (!audio->clock.anchor_pts_us && !audio->clock.frames_since_anchor)) {
-        audio->clock.anchor_pts_us = header && header->pts >= 0 ? header->pts / 1000LL : monotonic_us();
-        audio->clock.frames_since_anchor = 0;
+    const bool has_pts = header && header->pts >= 0;
+    const int64_t buf_pts_us = has_pts ? header->pts / 1000LL : monotonic_us();
+    if (tr_media_audio_clock_sync(&audio->clock, buf_pts_us, has_pts ? 1 : 0,
+                                  audio->last_sent_pts_us, audio->has_sent,
+                                  TR_AUDIO_SAMPLE_RATE, TR_AUDIO_FRAME_SIZE,
+                                  &audio->clock_anchored, discontinuity ? 1 : 0)) {
+        audio->accum_frames = 0;
     }
 
     while (frames_left > 0) {
@@ -127,6 +132,8 @@ static void on_stream_process(void *userdata) {
                                                     pkt,
                                                     (int)sizeof(pkt));
                 if (pkt_len > 0) {
+                    audio->last_sent_pts_us = audio->frame_pts_us;
+                    audio->has_sent = 1;
                     audio->on_opus_pkt(pkt, (size_t)pkt_len, audio->frame_pts_us, audio->userdata);
                 }
             }
@@ -188,6 +195,9 @@ int tr_audio_start(tr_audio_t *audio) {
 
     audio->accum_frames = 0;
     memset(&audio->clock, 0, sizeof(audio->clock));
+    audio->last_sent_pts_us = 0;
+    audio->clock_anchored = 0;
+    audio->has_sent = 0;
 
     audio->loop = pw_thread_loop_new("tailremote-audio", NULL);
     if (!audio->loop) {
@@ -294,6 +304,9 @@ void tr_audio_stop(tr_audio_t *audio) {
 
     audio->accum_frames = 0;
     memset(&audio->clock, 0, sizeof(audio->clock));
+    audio->last_sent_pts_us = 0;
+    audio->clock_anchored = 0;
+    audio->has_sent = 0;
     audio->running = false;
 }
 

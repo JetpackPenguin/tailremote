@@ -1,6 +1,7 @@
 #include "Loopback.h"
 #include "media/MediaClock.h"
 #include "media/Desktop.h"
+#include "media_clock.h"
 #include <audioclient.h>
 #include <avrt.h>
 #include <mmdeviceapi.h>
@@ -109,12 +110,10 @@ bool Loopback::start(PacketCallback onPacket) {
             constexpr size_t kFrameInts = kFrameSamples * 2; // stereo
             std::array<int16_t, kFrameInts> pending{};
             size_t accumFrames = 0;
-            uint32_t frameTimestamp = 0;
             uint8_t opusBuf[TAILRTC_AUDIO_MAX_PAYLOAD];
-            uint64_t clockNs = 0;
-            uint64_t clockPosition = 0;
+            tr_media_audio_rtp_clock_t rtpClock{};
             uint64_t expectedPosition = 0;
-            bool hasClock = false;
+            bool hasPosition = false;
 
             running_.store(true, std::memory_order_release);
 
@@ -167,7 +166,8 @@ bool Loopback::start(PacketCallback onPacket) {
                             trackAudio(audio->Start(), "Start system audio")) {
                             signalReady(true);
                             accumFrames = 0;
-                            hasClock = false;
+                            rtpClock.anchored = 0;
+                            hasPosition = false;
 
                             while (!stop.stop_requested()) {
                                 if (watcher && watcher->changed()) {
@@ -181,27 +181,23 @@ bool Loopback::start(PacketCallback onPacket) {
                                 DWORD flags = 0;
                                 UINT64 position = 0, qpc100ns = 0;
                                 if (!trackAudio(capture->GetBuffer(&data, &size, &flags, &position, &qpc100ns), "Read system audio")) break;
-                                if (!hasClock || (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) ||
-                                    position != expectedPosition) {
+                                const bool hasValidTs = !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && qpc100ns > 0;
+                                const uint64_t posDiff = hasPosition
+                                    ? (position >= expectedPosition ? position - expectedPosition : expectedPosition - position)
+                                    : 0ULL;
+                                const bool discontinuity =
+                                    (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0 ||
+                                    posDiff > TR_AUDIO_MAX_DRIFT_SAMPLES;
+                                const uint32_t bufferTs = mediaRtpTimestamp(
+                                    hasValidTs ? qpc100ns * 100ULL : mediaNowNs(), 48000);
+                                if (tr_media_audio_rtp_sync(&rtpClock, bufferTs, hasValidTs ? 1 : 0,
+                                                            static_cast<uint32_t>(accumFrames),
+                                                            static_cast<uint32_t>(kFrameSamples),
+                                                            discontinuity ? 1 : 0)) {
                                     accumFrames = 0;
-                                    if (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) {
-                                        hasClock = false;
-                                        capture->ReleaseBuffer(size);
-                                        continue;
-                                    }
-                                    clockNs = qpc100ns * 100ULL;
-                                    clockPosition = position;
-                                    hasClock = true;
                                 }
-                                if (!(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)) {
-                                    clockNs = qpc100ns * 100ULL;
-                                    clockPosition = position;
-                                }
-                                const uint32_t bufferTimestamp = mediaRtpTimestamp(clockNs, 48000) +
-                                    static_cast<uint32_t>(position - clockPosition);
                                 size_t offset = 0;
                                 while (offset < size) {
-                                    if (accumFrames == 0) frameTimestamp = bufferTimestamp + static_cast<uint32_t>(offset);
                                     const size_t take = std::min(kFrameSamples - accumFrames, size_t(size) - offset);
                                     auto* dst = pending.data() + accumFrames * 2;
                                     if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
@@ -212,15 +208,18 @@ bool Loopback::start(PacketCallback onPacket) {
                                     accumFrames += take;
                                     offset += take;
                                     if (accumFrames == kFrameSamples) {
+                                        const uint32_t packetTs = tr_media_audio_rtp_commit(
+                                            &rtpClock, static_cast<uint32_t>(kFrameSamples));
                                         int encoded = tailopus_encode_i16(encoder, pending.data(), int(kFrameSamples),
                                                                           opusBuf, int(sizeof(opusBuf)));
                                         if (encoded > 0 && onPacket) {
-                                            onPacket(opusBuf, static_cast<size_t>(encoded), frameTimestamp);
+                                            onPacket(opusBuf, static_cast<size_t>(encoded), packetTs);
                                         }
                                         accumFrames = 0;
                                     }
                                 }
                                 expectedPosition = position + size;
+                                hasPosition = true;
                                 capture->ReleaseBuffer(size);
                             }
                             audio->Stop();
